@@ -1,1 +1,1 @@
-{"name":"FinLâm – Quản lý tài chính","short_name":"FinLâm","start_url":"./","display":"standalone","background_color":"#101c24","theme_color":"#101c24","icons":[{"src":"icon.png","sizes":"512x512","type":"image/png"}]}
+{"name":"Fin Lâm – Tài chính của Lâm","short_name":"Fin Lâm","id":"./","start_url":"./","scope":"./","display":"standalone","background_color":"#0c0e12","theme_color":"#0c0e12","icons":[{"src":"icon.png","sizes":"512x512","type":"image/png"}]}
