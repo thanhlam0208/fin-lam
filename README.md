@@ -54,3 +54,14 @@ Apple Shortcuts: nhận văn bản thông báo → URL Encode → Text `https://
 ## Kiểm thử và giới hạn
 
 Đã kiểm tra cú pháp JavaScript bằng Node, kiểm thử mô hình với mock DOM: chuyển khoản không đổi tài sản ròng; gửi tiết kiệm không đổi tài sản ròng; lãi định kỳ không cộng hai lần; trả gốc và lãi; ngày 31 sang tháng ngắn; sinh HTML cả 6 trang; mã hóa/giải mã bằng Web Crypto; mật khẩu sai bị từ chối; dữ liệu mẫu cấu trúc v2 đọc được thành v3. Môi trường Chromium chặn cả localhost và file:// nên chưa xác nhận thao tác GUI, service worker, Safari/iPhone thực tế hoặc dữ liệu v2 thật của bạn. Không có kiểm toán bảo mật độc lập. Test dữ liệu giả và sao lưu trước khi dùng thật.
+
+## Bản 3.1 — giao diện gọn và biểu đồ mới
+
+- Giữ nguyên khóa LocalStorage, schema 3 và thuật toán mã hóa. Sao lưu mã hóa trước khi thay mã nguồn.
+- Ví/tài khoản dùng lưới bốn cột: biểu tượng, tên, số dư, nút bút chì; không còn ép tên vào cột flex lồng nhau. Giảm khoảng trống ở thẻ và tab bar.
+- Biểu đồ cột thu/chi theo nhóm 7 ngày hoặc từng ngày; chạm cột để xem tổng thu, chi, ròng. Không tính chuyển nội bộ là thu/chi. Biểu đồ được ẩn trong chế độ riêng tư. Hiệu ứng có hỗ trợ Reduce Motion.
+- Logo: môi trường tạo bản này không tải được ảnh từ mạng. Để lấy biểu tượng ứng dụng chính thức của nhà phát hành trên App Store, chạy `Tai-logo.cmd` trên Windows sau khi giải nén. Script chỉ gọi Apple iTunes Lookup và máy chủ ảnh Apple, không đọc dữ liệu tài chính. Kiểm tra 5 ảnh `logo-vcb.png`, `logo-mb.png`, `logo-tpb.png`, `logo-zlp.png`, `logo-momo.png` được tạo thành công. Nếu lỗi, có thể tự lưu biểu tượng chính thức từ trang App Store dưới đúng tên file. Không có ảnh thì app dùng chữ viết tắt theo màu nhận diện; không tải logo từ bên thứ ba trong lúc sử dụng app. Các biểu tượng này là artwork của ứng dụng, không nhất thiết là logo doanh nghiệp đầy đủ.
+- Nguồn App Store: https://apps.apple.com/vn/app/id561433133 ; https://apps.apple.com/vn/app/id1205807363 ; https://apps.apple.com/vn/app/id450464147 ; https://apps.apple.com/vn/app/id1112407590 ; https://apps.apple.com/vn/app/id918751511 .
+- Upload 8 file ứng dụng (index.html, app.js, style.css, sw.js, version.json, manifest.json, icon.png, README.md) và 5 file PNG nếu đã tải được. Không cần upload hai script Windows.
+- Sau khi GitHub Pages triển khai, vào Cài đặt → Kiểm tra cập nhật, đồng ý cập nhật, đóng mở lại. Không xóa dữ liệu Safari. Nếu phiên bản mới chưa tải được, kiểm tra GitHub Actions và thử lại khi online. Service Worker 3.1 dùng cache shell mới, không xóa dữ liệu tài chính.
+- Kiểm tra cú pháp JavaScript bằng Node. Chưa xác nhận kết quả trên iPhone hoặc thực hiện kiểm toán bảo mật.
