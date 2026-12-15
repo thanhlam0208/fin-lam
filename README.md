@@ -1,3 +1,7 @@
+# Fin Lâm 3.2
+
+**Đọc README-3.2.md trước khi cập nhật.** Tài liệu bên dưới là ghi chú lịch sử các bản cũ; nếu khác nhau, dùng hướng dẫn 3.2.
+
 # Fin Lâm 3.0 — Tài chính của Lâm
 
 PWA tiếng Việt, không backend, không thư viện/CDN bên ngoài. HTML + CSS + JavaScript thuần để triển khai trực tiếp, không cần npm, build hoặc Mac. Phiên bản 3 kế thừa kho mã hóa của bản 1/2.
