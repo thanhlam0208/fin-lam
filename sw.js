@@ -1,4 +1,4 @@
-const CACHE='finlam-shell-v3.2.0';
+const CACHE='finlam-shell-v3.3.0';
 const FILES=['./','./index.html','./app.js','./style.css','./manifest.json','./icon.png'];
 self.addEventListener('install',e=>e.waitUntil((async()=>{const c=await caches.open(CACHE);await c.addAll(FILES.map(x=>new Request(x,{cache:'reload'})));await Promise.all(['vcb','mb','tpb','zlp','momo'].map(async x=>{try{await c.add(new Request('./logo-'+x+'.png',{cache:'reload'}))}catch{}}));})()));
 self.addEventListener('message',e=>{if(e.data==='ACTIVATE')self.skipWaiting()});
