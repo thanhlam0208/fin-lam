@@ -72,3 +72,49 @@ input:not([type=checkbox]),select,textarea{font-size:16px;min-width:0}
 #pinHelp[hidden]{display:none!important}
 .audit-alert{border-color:var(--red)}.audit-alert strong{color:var(--red)}
 .audit-alert p{font-size:14px}
+
+/* Fin Lâm 3.3.3 */
+.account-icon[data-brand=spp]{background:#ee4d2d;color:white}
+.account-icon[data-brand=spp] .bank-logo{object-fit:cover;background:#ee4d2d}
+.budget-top{margin:12px 0;flex-wrap:wrap}
+.budget-top .page-title,.budget-panel .budget-head h3{margin:0}
+.budget-top .month-pick{width:132px;flex:0 0 132px}
+.budget-head,.budget-state,.budget-total{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.budget-head>strong{font-size:17px;letter-spacing:-.3px;overflow-wrap:anywhere}
+.budget-head button{min-height:44px;padding:9px 12px;font-weight:650;font-size:14px;color:var(--accent)}
+.budget-item{--tone:var(--accent);padding:15px 0;display:grid;gap:10px;min-width:0}
+.budget-item+.budget-item{border-top:1px solid var(--line)}
+.budget-item[data-level="1"],.budget-item[data-level="2"],.budget-alert{--tone:var(--warn)}
+.budget-item[data-level="3"],.budget-item[data-level="4"],.budget-alert[data-level="3"],.budget-alert[data-level="4"]{--tone:var(--red)}
+.budget-state{font-size:14px;font-weight:630;color:var(--tone)}
+.budget-state span{padding:5px 9px;border-radius:10px;background:color-mix(in srgb,var(--tone) 11%,transparent)}
+.budget-state b{font-size:16px;overflow-wrap:anywhere}
+.budget-bar{height:8px;border-radius:8px;overflow:hidden;background:var(--line)}
+.budget-bar i{display:block;transform-origin:left center;background:var(--tone);height:100%;border-radius:inherit}
+.budget-total{align-items:flex-start;font-size:13px;color:var(--muted);margin:3px 0 1px}
+.budget-total b{display:block;font-size:16px;color:var(--text);margin-top:4px;letter-spacing:-.25px;overflow-wrap:anywhere}
+.budget-total span:last-child{text-align:right;margin-left:auto}
+.budget-rest{font-size:15px;color:var(--tone);overflow-wrap:anywhere}
+.budget-item small,.budget-foot{line-height:1.45;font-size:13px}
+.budget-foot{display:block;border-top:1px solid var(--line);padding-top:13px}
+.budget-alert{border-radius:15px;background:var(--bg);background:color-mix(in srgb,var(--tone) 8%,var(--card));border:1px solid var(--line);border-color:color-mix(in srgb,var(--tone) 32%,var(--line));padding:12px 14px;font-size:13px;line-height:1.5;overflow-wrap:anywhere;color:var(--text);font-weight:500}
+.budget-alert span,.budget-alert strong{display:block}
+.budget-alert strong{color:var(--tone);font-size:14px}
+.budget-alert span+span{margin-top:5px}
+.budget-home{width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:left;margin:3px 0 16px}
+.budget-home b{font-size:24px;color:var(--tone)}
+.budget-preview:empty{display:none}
+.budget-preview:not(:empty){margin:0 0 14px}
+.smart-preview .smart-note{display:block;margin-top:2px}
+.smart-preview .smart-note input{background:var(--card);margin-bottom:2px}
+.smart-preview>*{min-width:0;overflow-wrap:anywhere}
+#toast32{line-height:1.5;overflow-wrap:anywhere}
+@media(max-width:360px){.budget-top .page-title{font-size:24px}.budget-top .month-pick{width:119px;flex-basis:119px}.budget-head h3{font-size:16px}.budget-total b{font-size:14px}.budget-state span{font-size:13px}}
+@media(prefers-reduced-motion:no-preference){.budget-bar i{animation:budget-fill .36s cubic-bezier(.2,.7,.3,1) both}}
+@keyframes budget-fill{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+.budget-detail{margin-top:7px}
+.budget-detail+.budget-detail{margin-top:9px;padding-top:7px;border-top:1px solid var(--line)}
+.budget-detail b{display:block;font-size:13px;font-weight:520}
+.budget-detail span{font-weight:700}
+.smart-preview .budget-alert{line-height:1.32}
+.smart-preview .budget-detail{margin-top:6px}
