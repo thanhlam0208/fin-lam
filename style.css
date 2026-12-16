@@ -283,3 +283,5 @@ i.src-zalo{background:#399afe}i.src-other{background:#df9d3d}
 #view .hero .hero-foot .balance-eye strong{min-width:0}
 .profit-overview,.earning-record,.source-list button{overflow-wrap:anywhere}
 @media(max-width:390px){.earning-record,.source-list button{grid-template-columns:7px minmax(72px,1fr) minmax(0,max-content);gap:7px;font-size:13px}}
+
+.earning-record .edit-earning{display:block;min-height:36px;min-width:48px;margin:4px 0 0 auto;padding:5px 12px;font-size:12px;border-radius:12px;color:var(--text);background:var(--tile)}
