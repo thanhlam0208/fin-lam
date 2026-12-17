@@ -1,4 +1,4 @@
-/* Fin Lâm 5.0.0 · optional Firebase channel. No financial data in configuration or Auth. */
+/* Fin Lâm 5.1.0 · optional Firebase channel. No financial data in configuration or Auth. */
 (()=>{
 'use strict';
 const CFG='finlam.cloud.40.config',LINK='finlam.cloud.40.link',PART=720000,MAX_PARTS=8,KEEP=5;

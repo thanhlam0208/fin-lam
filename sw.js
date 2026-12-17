@@ -1,6 +1,6 @@
-const CACHE='finlam-shell-v5.0.0';
+const CACHE='finlam-shell-v5.1.0';
 const FILES=['./','./index.html','./codec.js','./gzip.js','./store.js','./app.js','./studio.js','./studio.css','./style.css','./manifest.json','./icon.png','./logo-spp.png','./ledger.js','./safety.js','./finance.js','./finance.css','./cloud.js','./cloud.css','./firebase-sdk.js'];
-self.addEventListener('install',e=>e.waitUntil((async()=>{const c=await caches.open(CACHE);await c.addAll(FILES.map(x=>new Request(x,{cache:'reload'})));const checks={'index.html':'studio.js','studio.js':'window.FinUI','studio.css':'#fab50','ledger.js':'sharedWallet','app.js':"VERSION='5.0.0'",'finance.js':'storage44:true','safety.js':'before50','cloud.js':'build50:true','firebase-sdk.js':'storage44','store.js':'pre50','codec.js':'FinCodec'};
+self.addEventListener('install',e=>e.waitUntil((async()=>{const c=await caches.open(CACHE);await c.addAll(FILES.map(x=>new Request(x,{cache:'reload'})));const checks={'index.html':'studio.js','studio.js':'function pulse51','studio.css':'.pulse51','ledger.js':'sharedWallet','app.js':"VERSION='5.1.0'",'finance.js':'storage44:true','safety.js':'before50','cloud.js':'build50:true','firebase-sdk.js':'storage44','store.js':'pre50','codec.js':'FinCodec'};
 for(const [name,mark] of Object.entries(checks)){
  const file=await c.match('./'+name);
  if(!file||!(await file.text()).includes(mark))throw Error('Bộ tệp 5.0 chưa đầy đủ.')
