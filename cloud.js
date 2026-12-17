@@ -1,4 +1,4 @@
-/* Fin Lâm 4.0 · optional Firebase channel. No financial data in configuration or Auth. */
+/* Fin Lâm 4.3.0 · optional Firebase channel. No financial data in configuration or Auth. */
 (()=>{
 'use strict';
 const CFG='finlam.cloud.40.config',LINK='finlam.cloud.40.link',PART=720000,MAX_PARTS=8,KEEP=5;
@@ -9,7 +9,7 @@ const safeID=x=>typeof x==='string'&&/^[0-9a-f-]{36}$/.test(x);
 const fail=msg=>{throw Error(msg)};
 const online=()=>navigator.onLine!==false;
 const onlineOnly=()=>{if(!online())fail('FL_OFFLINE')};
-const viewTime=iso=>new Date(iso).toLocaleString('vi-VN',{dateStyle:'short',timeStyle:'short'});
+const viewTime=iso=>new Date(iso).toLocaleString('vi-VN',{dateStyle:'short',timeStyle:'medium'});
 const keyFor=bytes=>crypto.subtle.importKey('raw',bytes,'AES-GCM',false,['encrypt','decrypt']);
 const parseConfig=raw=>{
   if(raw.length>12000||/private_key|BEGIN PRIVATE|service_account|client_secret/i.test(raw))fail('FL_CONFIG');
@@ -76,7 +76,7 @@ function checkHeader(h){
   return h
 }
 function capture(){
-  if(!db||!key||!vaultRaw||busy||unlocking||saveState==='saving')fail('FL_BUSY');
+  if(!db||!key||!vaultRaw||window.Fin43?.running()||busy||unlocking||saveState==='saving')fail('FL_BUSY');
   if(!who())fail('FL_USER');
   if(localStorage.getItem(STORE)!==vaultRaw)fail('FL_LOCAL');
   return {uid:who(),k:key,g:generation,epoch,raw:vaultRaw,link:localStorage.getItem(LINK)}
@@ -126,49 +126,128 @@ async function readLocal(s){
 function boxLabel(uid,space,row){
   return aad(uid,space,['data',row.rev,row.slot,row.at].join('/'))
 }
-async function push(s,link,h,newKeys){
+// Each slot is an authenticated checkpoint or an encrypted list of record edits.
+// Inverse edits let the oldest version survive rotation of the former checkpoint.
+const baseKey='last-cloud';
+function cacheAAD(s,b,rev){return aad(s.uid,b.space,'base/'+rev)}
+async function cacheBase(s,b,data){
+  try{
+    const box=await encrypt(await keyFor(unb(b.secret)),textBytes(JSON.stringify(data)),cacheAAD(s,b,b.base));
+    await FinSafe.put(baseKey,box)
+  }catch(e){FinSafe.log('cache',e)}
+}
+async function cached(s,b,rev){
+  try{
+    if(!rev)return null;
+    const box=await FinSafe.get(baseKey);
+    if(!box)return null;
+    const plain=await decrypt(await keyFor(unb(b.secret)),box,cacheAAD(s,b,rev));
+    return JSON.parse(asText(plain))
+  }catch{return null}
+}
+function checked(data){
+  if(!data||data.schema!==3||data.demo)fail('FL_INVALID');
+  migrate(data);validate(data);
+  if(auditData(data).length)fail('FL_AUDIT');
+  if(data.clients43&&(!Array.isArray(data.clients43)||data.clients43.some(d=>!safeID(d.id)||typeof d.name!=='string'||!Number.isFinite(Date.parse(d.at)))))fail('FL_INVALID');
+  return data
+}
+async function readRemote(s,link,h,row){
+  if(link.space!==h.space)fail('FL_SECRET');
+  const ring=h.ring,target=ring.findIndex(x=>x.rev===row.rev);
+  if(target<0)fail('FL_MOVED');
+  const k=await keyFor(unb(link.secret)),memo=new Map();
+  async function load(i){
+    if(memo.has(i))return memo.get(i);
+    const r=ring[i],blocks=await api.parts(s.uid,r);
+    guard(s);
+    const decoded=JSON.parse(asText(await decrypt(k,{iv:r.iv,ct:blocks.join('')},boxLabel(s.uid,h.space,r))));
+    if(r.v===43){
+      if(decoded.format!==43||!!decoded.snapshot!==r.full||!Array.isArray(decoded.edits))fail('FL_INVALID')
+    }else if(decoded.schema!==3)fail('FL_INVALID');
+    memo.set(i,decoded);
+    return decoded
+  }
+  if(!row.v)return checked(await load(target));
+  let start=ring.findIndex((r,i)=>i>=target&&r.full&&r.v===43);
+  if(start===-1)start=ring.findIndex(r=>r.full&&r.v===43);
+  if(start<0)fail('FL_INVALID');
+  let data;
+  if(!s.noCache&&link.base&&start>target){
+    const i=ring.findIndex(r=>r.rev===link.base);
+    if(i>target&&i<=start){
+      data=await cached(s,link,link.base);
+      if(data)start=i
+    }
+  }
+  data=data||(await load(start)).snapshot;
+  for(let i=start;i!==target;){
+    const backwards=i<target,j=backwards?i:i-1;
+    const part=await load(j);
+    if(!part.prev||part.prev!==ring[j+1].rev)fail('FL_INVALID');
+    data=FinLedger.apply(data,part.edits,backwards);
+    i+=backwards?1:-1
+  }
+  return checked(data)
+}
+function assertDevice(b,data){
+  if(b.device&&data.clients43?.some(d=>d.id===b.device&&d.disabled))fail('FL_PAUSED')
+}
+function clientName(){
+  return (/iPhone/.test(navigator.userAgent)?'iPhone':/iPad/.test(navigator.userAgent)?'iPad':/Android/.test(navigator.userAgent)?'Android':/Windows/.test(navigator.userAgent)?'Windows':'Trình duyệt')
+}
+function bulkRemoval(old,data){
+  if(!old.accounts.some(a=>data.accounts.some(x=>x.id===a.id)))return true;
+  const ids=new Set(data.tx.map(t=>t.id));
+  const lost=old.tx.filter(t=>!ids.has(t.id)).length;
+  return lost>=4&&lost>=old.tx.length*0.7
+}
+async function push(s,link,h,newKeys,changeClients,approved=false){
   const data=await readLocal(s);
   if(data.demo)fail('FL_DEMO');
-  const row={slot:h?(h.ring[0].slot+1)%KEEP:0,rev:uuid(),at:stamp()};
-  const box=await encrypt(await keyFor(unb(link.secret)),textBytes(JSON.stringify(data)),boxLabel(s.uid,link.space,row));
+  const old=h&&(await cached(s,link,h.rev)||await readRemote(s,link,h,h.ring[0]));
+  guard(s);
+  const device=link.device||uuid(),at=stamp();
+  if(old)assertDevice(link,old);
+  if(old&&link.base&&!approved&&link.tag!=='pending'&&bulkRemoval(old,data))fail('FL_REVIEW');
+  data.clients43=structuredClone(old?.clients43||[]);
+  let self=data.clients43.find(x=>x.id===device);
+  if(!self)data.clients43.push({id:device,name:clientName()+' · '+device.slice(0,4),at});
+  else self.at=at;
+  if(changeClients)changeClients(data.clients43);
+  const full=!h||h.ring[0].v!==43||!h.ring.slice(0,KEEP-1).some(x=>x.v===43&&x.full);
+  const row={slot:h?(h.ring[0].slot+1)%KEEP:0,rev:uuid(),at,v:43,full};
+  const payload={format:43,prev:h?.rev||null,edits:h?.ring[0].v===43?FinLedger.diff(old,data):[]};
+  if(full)payload.snapshot=data;
+  const box=await encrypt(await keyFor(unb(link.secret)),textBytes(JSON.stringify(payload)),boxLabel(s.uid,link.space,row));
   const parts=[];
   for(let i=0;i<box.ct.length;i+=PART)parts.push(box.ct.slice(i,i+PART));
   if(parts.length>MAX_PARTS)fail('FL_LARGE');
   row.n=parts.length;row.iv=box.iv;
   const head={space:link.space,rev:row.rev,schema:1,keys:h?.keys||newKeys,ring:[row,...(h?.ring||[])].slice(0,KEEP)};
   checkHeader(head);
-  const next={...link,tag:fingerprint(s.raw),base:row.rev,at:row.at};
+  const next={...link,device,tag:fingerprint(s.raw),base:row.rev,at:row.at};
   const packed=await prepareLink(s,next);
   guard(s);
   await api.publish(s.uid,h?.rev||null,head,parts,()=>guard(s));
   guard(s,false);
   storeLink(s,packed);
+  await cacheBase(s,next,data);guard(s,false);
   if(vaultRaw!==s.raw||busy){pending();return}
   synced(next)
 }
-async function readRemote(s,link,h,row){
-  if(link.space!==h.space)fail('FL_SECRET');
-  const blocks=await api.parts(s.uid,row);
-  guard(s);
-  const plain=await decrypt(await keyFor(unb(link.secret)),{iv:row.iv,ct:blocks.join('')},boxLabel(s.uid,h.space,row));
-  const data=JSON.parse(asText(plain));
-  if(data.schema!==3||data.demo)fail('FL_INVALID');
-  migrate(data);validate(data);
-  if(auditData(data).length)fail('FL_AUDIT');
-  return data
-}
-async function pull(s,link,h,row,ask){
-  const data=await readRemote(s,link,h,row);
-  const historical=row.rev!==h.rev;
+async function installRemote(s,link,h,data,reason,ask,base){
   guard(s);
   if(!ask&&($('#modal').open||document.hidden))fail('FL_BUSY');
   if(ask&&(!$('#modal').open||!$('.cloud-form')))fail('FL_CANCEL');
-  if(ask&&!confirm('Dùng bản Cloud ngày '+viewTime(row.at)+' với '+data.accounts.length+' tài khoản và '+data.deposits.length+' sổ tiết kiệm? Sổ trên máy sẽ được thay sau khi tạo dự phòng mã hóa.'+(historical?' Bản cũ sẽ được đồng bộ thành phiên bản mới nhất.':'')))fail('FL_CANCEL');
-  set('sync','Đang mở bản đã chọn.');
-  data.loginMode=db.loginMode|| (JSON.parse(s.raw).pin?'pin':'password');
+  data=structuredClone(checked(data));
+  delete data.clients43;
+  data.loginMode=db.loginMode||(JSON.parse(s.raw).pin?'pin':'password');
+  for(const f of ['hide','backgroundSeconds','lockSeconds'])data.preferences[f]=db.preferences[f];
   data.savedAt=stamp();
   const raw=await seal(data,s.k,salt);
-  const next={...link,base:h.rev,tag:historical?'restore':fingerprint(raw),at:h.ring[0].at};
+  const register=!link.device||!base.clients43?.some(d=>d.id===link.device);
+  const next={...link,device:link.device||uuid(),base:h.rev,tag:reason||register?'pending':fingerprint(raw),at:h.ring[0].at};
   const packed=await prepareLink(s,next);
   const latest=checkHeader(await api.head(s.uid));
   if(latest?.rev!==h.rev)fail('FL_MOVED');
@@ -178,13 +257,98 @@ async function pull(s,link,h,row,ask){
   if(ask)closeCloud();
   writeVault(raw,s.raw,'Trước khi tải từ Firebase');
   db=data;saveState='saved';saveError='';txFilter={q:'',category:'',account:'',type:''};
-  try{storeLink(s,packed)}finally{render();touch()}
-  if(historical)pending();else synced(next);
-  showToast(historical?'Đã khôi phục. Đang chờ đồng bộ.':'Đã tải sổ từ Firebase');
-  setTimeout(()=>{if(db&&!busy)refreshYield()},250)
+  try{storeLink(s,packed)}finally{render()}
+  if(reason||register)pending();else synced(next);
+  showToast(reason||'Đã nhận sổ từ Firebase');
+  await cacheBase(s,next,base);
+  setTimeout(()=>{if(db&&generation===s.g&&!busy)window.Fin43.runDaily()},350)
 }
-
+async function pull(s,link,h,row,ask){
+  const data=await readRemote(s,link,h,row);
+  const historical=row.rev!==h.rev,base=historical?await readRemote(s,link,h,h.ring[0]):data;
+  assertDevice(link,base);guard(s);
+  if(ask&&(!$('#modal').open||!$('.cloud-form')))fail('FL_CANCEL');
+  if(ask&&!confirm('Dùng bản Cloud lúc '+viewTime(row.at)+' với '+data.tx.length+' bút toán và '+data.deposits.length+' sổ tiết kiệm? Sổ trên máy sẽ được thay sau khi tạo dự phòng mã hóa.'+(historical?' Bản cũ sẽ trở thành phiên bản mới nhất.':'')))fail('FL_CANCEL');
+  set('sync','Đang mở bản đã chọn.');
+  await installRemote(s,link,h,data,historical?'Đã khôi phục. Đang chờ đồng bộ.':'',ask,base)
+}
+async function compare(s,b,h){
+  const remote=await readRemote(s,b,h,h.ring[0]);
+  assertDevice(b,remote);
+  let base=await cached(s,b,b.base);
+  const row=h.ring.find(r=>r.rev===b.base);
+  if(!base&&row)base=await readRemote(s,b,h,row);
+  if(!base)fail('FL_REVIEW');
+  const local=await readLocal(s);
+  guard(s);
+  // Keep the device's lock and balance masking choices private.
+  for(const x of [local,base,remote])for(const f of ['hide','backgroundSeconds','lockSeconds'])delete x.preferences[f];
+  if(bulkRemoval(base,local)||bulkRemoval(base,remote))fail('FL_REVIEW');
+  return {local,remote,base,...FinLedger.merge(base,local,remote)}
+}
+async function combine(s,b,h,model,manual=false){
+  try{checked(model.data)}catch{fail('FL_REVIEW')}
+  const before=financials(model.local),after=financials(model.data);
+  if(!manual&&after.overdraft>Math.max(before.overdraft,financials(model.remote).overdraft))fail('FL_REVIEW');
+  await installRemote(s,b,h,model.data,'Đã hợp nhất thay đổi. Đang đồng bộ.',manual,await readRemote(s,b,h,h.ring[0]))
+}
+function describe(list){
+  if(!list?.length)return 'Đã xóa';
+  const x=list[0][1];
+  if(typeof x!=='object'||x===null)return esc(String(x));
+  const num=x.amount??x.principal??x.opening??x.limit??x.saved;
+  return esc([x.name||x.note||x.category||'Tùy chọn',x.date||x.due||x.end,x.type,x.account?account(x.account):'',num!=null?(db.preferences.hide?'•••• ₫':money(num)):''].filter(Boolean).join(' · '))
+}
+async function resolveRecords(){
+  const s=capture(),b=await readLink(s);
+  if(!b)fail('FL_SECRET');
+  const h=checkHeader(await api.head(s.uid));guard(s);
+  if(!h||h.space!==b.space)fail('FL_MOVED');
+  let m;
+  try{m=await compare(s,b,h)}catch(e){if(e.message==='FL_REVIEW')return versions(true);throw e}
+  if(!m.conflicts.length)return versions(true);
+  sheet('Hợp nhất giao dịch',`<p>Chỉ các mục bên dưới cần lựa chọn. App giữ các thay đổi độc lập trên cả hai máy.</p>
+    ${button('export','Xuất bản máy ra Tệp')}
+    ${m.conflicts.map((x,i)=>`<div class="item"><b>${x.both?'Có thể ghi trùng':'Cùng sửa một mục'} · ${i+1}</b>
+     <p>Máy · ${describe(x.left)}<br>Cloud · ${describe(x.right)}</p>
+     <details><summary>Chi tiết hai bản</summary>${db.preferences.hide?'Hiện số dư để xem chi tiết.':'<pre class="record43">'+esc(JSON.stringify([x.left,x.right],null,2))+'</pre>'}</details>
+     <select name="v${i}" required aria-label="Chọn bản ${i+1}"><option value="">Chọn cách xử lý</option><option value="local">Giữ trên máy</option><option value="remote">Giữ trên Cloud</option>${x.both?'<option value="both">Hai giao dịch khác nhau, giữ cả hai</option>':''}</select></div>`).join('')}`,
+    'Xem lại và hợp nhất',async v=>{
+      guard(s);
+      const merged=FinLedger.merge(m.base,m.local,m.remote,m.conflicts.map((_,i)=>v['v'+i]));
+      if(auditData(merged.data).length)fail('FL_REVIEW');
+      if(confirm('Sau hợp nhất có '+merged.data.tx.length+' bút toán. '+(db.preferences.hide?'':'Tài sản ròng '+money(financials(merged.data).net)+'. ')+'Lưu và đồng bộ?'))await combine(s,b,h,{...m,...merged},true)
+    })
+}
+async function devices(){
+  const s=capture(),b=await readLink(s);
+  if(!b)fail('FL_SECRET');
+  const h=checkHeader(await api.head(s.uid));guard(s);
+  if(!h||b.base!==h.rev||b.tag!==fingerprint(s.raw))fail('FL_MOVED');
+  const data=await readRemote(s,b,h,h.ring[0]);guard(s);assertDevice(b,data);
+  const clients=data.clients43||[];
+  sheet('Thiết bị đồng bộ',`<p>Mỗi liên kết là một trình duyệt hoặc bản cài. Thời gian bên dưới là lần gửi gần nhất. Dừng đồng bộ có hiệu lực khi app 4.3 kết nối lại. Dữ liệu đã lưu và phiên Google vẫn còn trên máy kia.</p>
+    ${clients.map((c,i)=>`<div class="item"><b>${esc(c.name)}${c.id===b.device?' · Máy này':''}</b><br><small>${esc(viewTime(c.at))}${c.disabled?' · Đã dừng':''}</small>
+     <div class="row wrap"><button data-device="${i}">Đổi tên</button>${c.id===b.device?'':`<button data-toggle="${i}">${c.disabled?'Cho phép lại':'Dừng đồng bộ'}</button>`}</div></div>`).join('')}`);
+  $('.cloud-form').onclick=e=>{
+    const el=e.target.closest('[data-device],[data-toggle]');
+    if(!el||working)return;
+    const i=+(el.dataset.device??el.dataset.toggle),item=clients[i];
+    const name=el.dataset.device!=null?prompt('Tên thiết bị',item.name)?.trim().slice(0,40):null;
+    if(el.dataset.device!=null?!name:!confirm('Thay đổi đồng bộ cho '+item.name+'?'))return;
+    task(async()=>{
+      guard(s);
+      await push(s,b,h,null,arr=>{
+        const val=arr.find(x=>x.id===item.id);
+        if(name)val.name=name;else val.disabled=!val.disabled
+      });closeCloud();showToast('Đã cập nhật thiết bị')
+    })
+  }
+}
 const messages={
+  FL_REVIEW:'Cần đối chiếu cả sổ. Có thể thiếu bản gốc, có thay đổi liên quan hoặc nhiều bản ghi bị xóa. Hãy xuất bản sao trước khi chọn.',
+  FL_PAUSED:'Liên kết này đã tạm dừng. Hãy mở Thiết bị trên máy còn lại để cho phép đồng bộ.',
+  FL_WAIT:'Kết nối chậm. Bản trên máy vẫn còn, hãy thử lại khi mạng ổn định.',
   FL_CONFIG:'Cần đúng cấu hình Web trong Firebase. Chỉ dán firebaseConfig, không dán khóa quản trị.',
   FL_OFFLINE:'Đang ngoại tuyến. Ứng dụng sẽ kiểm tra lại khi có mạng.',
   FL_USER:'Vui lòng đăng nhập lại đúng tài khoản Google.',
@@ -236,7 +400,7 @@ function panel(){
     if(mode==='conflict')actions+=button('resolve','So sánh hai bản',true);
     if(mode==='linked'||mode==='conflict')actions+=button('history','Lịch sử Cloud');
     actions+=button('sync',mode==='linked'?'Đồng bộ ngay':'Kiểm tra kết nối',mode==='unknown');
-    if(mode==='linked')actions+=button('check','Thử mã khôi phục');
+    if(mode==='linked')actions+=button('devices','Thiết bị')+button('check','Thử mã khôi phục');
     if(mode==='unknown'||mode==='create')actions+=button('rules','Tạo Firestore Rules');
     actions+=button('logout','Đăng xuất');
     hint='UID dùng trong Firestore Rules';
@@ -272,6 +436,9 @@ function handle(e){
   if(c==='FL_STOP'||!db)return;
   if(c==='FL_CANCEL'){schedule(1600);return}
   if(c==='FL_BUSY'){set('pending',messages[c]);schedule(3500);return}
+  if(!['FL_SECRET','FL_PASS','FL_CODE','FL_CONFIG','FL_OFFLINE'].includes(c))FinSafe.log('cloud',c||e);
+  if(c==='FL_PAUSED'){set('paused',messages[c],'paused');return}
+  if(c==='FL_REVIEW'){set('conflict',messages[c],'conflict');const err=$('#cloudError');if(err)err.textContent=messages[c];return}
   if(c==='FL_CONFLICT'){set('conflict',messages[c],'conflict');return}
   const msg=messages[c]||(e?.name==='OperationError'?'Không xác thực được dữ liệu mã hóa. Chưa thay sổ trên máy.':e?.name==='QuotaExceededError'?messages.FL_SPACE:'Chưa thể hoàn tất. Kiểm tra mạng, dự án Firebase và thử lại.'+(typeof c==='string'&&/^[a-z/-]{1,48}$/.test(c)?' ('+c+')':''));
   set(c==='FL_OFFLINE'||!online()?'offline':c==='FL_DEMO'?'paused':'error',msg);
@@ -289,7 +456,7 @@ function schedule(ms){
   if(!db||!config)return;
   timeout=setTimeout(()=>{
     if(!db||document.hidden)return;
-    if(working||busy||unlocking||$('#modal').open){schedule(3000);return}
+    if(working||busy||unlocking||$('#modal').open||window.Fin43?.running()){schedule(3000);return}
     task(()=>sync(false))
   },ms)
 }
@@ -338,7 +505,13 @@ async function sync(force){
   if(db.demo)fail('FL_DEMO');
   mode='linked';
   const dirty=fingerprint(s.raw)!==link.tag,newer=link.base!==h.rev;
-  if(newer&&dirty)fail('FL_CONFLICT');
+  if(newer&&dirty){
+    if(link.tag==='pending')fail('FL_REVIEW');
+    const model=await compare(s,link,h);
+    if(model.conflicts.length)fail('FL_CONFLICT');
+    return combine(s,link,h,model)
+  }
+  if(!link.device&&!dirty&&!newer)return push(s,link,h);
   if(!dirty&&!newer){synced(link);return}
   set('sync',newer?'Đang nhận và kiểm tra bản mới.':'Đang gửi bản mã hóa.');
   if(newer)await pull(s,link,h,h.ring[0],false);
@@ -476,7 +649,7 @@ function secretForm(verify=false){
     const link={space:h.space,secret:await unlockSecret(s.uid,h,v.secret,v.method==='recovery')};
     guard(s);if(!$('.cloud-form'))fail('FL_CANCEL');
     if(verify){
-      await readRemote(s,link,h,h.ring[0]);guard(s);
+      s.noCache=true;await readRemote(s,link,h,h.ring[0]);guard(s);
       closeCloud();showToast('Đã giải mã và kiểm tra thành công. Sổ vẫn giữ nguyên.');schedule(2000)
     }else if(v.direction==='local'){
       await readRemote(s,link,h,h.ring[0]);guard(s);
@@ -494,7 +667,7 @@ async function versions(resolve=false){
   if(!b)fail('FL_SECRET');
   const h=checkHeader(await api.head(s.uid));guard(s);
   if(!h||h.space!==b.space)fail('FL_MOVED');
-  const rows=h.ring.map((row,i)=>`<button type="button" data-pick="${i}"><span>${i?'Bản trước '+i:'Bản mới nhất'}</span><small>${esc(viewTime(row.at))}</small></button>`).join('');
+  const rows=h.ring.map((row,i)=>`<button type="button" data-pick="${i}"><span>${i?'Bản trước '+i:'Bản mới nhất'}</span><small>${esc(viewTime(row.at))} · ${row.v===43&&!row.full?'Thay đổi':'Toàn bộ'}</small></button>`).join('');
   sheet(resolve?'Chọn bản giữ lại':'Lịch sử Cloud',`<p>Máy này lưu lúc ${esc(viewTime(db.savedAt||stamp()))}. Cloud cập nhật lúc ${esc(viewTime(h.ring[0].at))}.</p>
     <p>Các bản lưu thay thế toàn bộ sổ, không gộp giao dịch. Hãy xuất bản trên máy trước khi chọn.</p>
     ${button('export','Xuất bản máy ra Tệp')}
@@ -509,7 +682,7 @@ async function versions(resolve=false){
         await readRemote(s,b,h,h.ring[0]);guard(s);
         if(!$('.cloud-form')||!confirm('Đặt sổ trên máy làm bản mới nhất trên Cloud? Hai bản không được gộp.'))return;
         set('sync','Đang gửi bản trên máy.');
-        await push(s,b,h)
+        await push(s,b,h,null,null,true)
       }else await pull(s,b,h,h.ring[+pick],true);
       closeCloud()
     })
@@ -541,13 +714,15 @@ document.addEventListener('click',e=>{
   const jobs={config:setup,rules:rulesDialog,start:()=>sync(true),sync:()=>sync(true),clear:()=>disconnect(true),logout:()=>disconnect(false),
     signin:async()=>{
       onlineOnly();
-      await api.login();
+      set('connect','Đang mở Google… Nếu chưa thấy cửa sổ, hãy kiểm tra quyền bật lên của trình duyệt.');
+      let limit;
+      try{await Promise.race([api.login(),new Promise((_,reject)=>limit=setTimeout(()=>reject(Error('FL_WAIT')),75000))])}finally{clearTimeout(limit)}
       if(db){set('connect','Đang xác nhận UID.','unknown');await sync(true)}
-    },create:createVault,join:()=>secretForm(false),check:()=>secretForm(true),history:()=>versions(false),resolve:()=>versions(true)};
+    },create:createVault,join:()=>secretForm(false),check:()=>secretForm(true),history:()=>versions(false),resolve:resolveRecords,devices};
   if(Object.hasOwn(jobs,cmd))task(jobs[cmd])
 });
 window.FinCloud={
-  panel,prepareRekey,
+  panel,prepareRekey,active:()=>working,
   warning:()=>config&&linked()?'Máy đang liên kết Firebase. Thay đổi có thể đồng bộ và thay cả bản Cloud. Hãy xuất bản sao trước.':'',
   opened(){
     epoch++;mode='unknown';lastOK='';

@@ -1,5 +1,5 @@
-const CACHE='finlam-shell-v4.0.0';
-const FILES=['./','./index.html','./app.js','./style.css','./manifest.json','./icon.png','./logo-spp.png','./cloud.js','./cloud.css','./firebase-sdk.js'];
+const CACHE='finlam-shell-v4.3.0';
+const FILES=['./','./index.html','./app.js','./style.css','./manifest.json','./icon.png','./logo-spp.png','./ledger.js','./safety.js','./finance.js','./finance.css','./cloud.js','./cloud.css','./firebase-sdk.js'];
 self.addEventListener('install',e=>e.waitUntil((async()=>{const c=await caches.open(CACHE);await c.addAll(FILES.map(x=>new Request(x,{cache:'reload'})));await Promise.all(['vcb','mb','tpb','zlp','momo'].map(async x=>{try{await c.add(new Request('./logo-'+x+'.png',{cache:'reload'}))}catch{}}));})()));
 self.addEventListener('message',e=>{if(e.data==='ACTIVATE')self.skipWaiting()});
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k.startsWith('finlam-shell-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
