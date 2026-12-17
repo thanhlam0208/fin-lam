@@ -21,3 +21,12 @@
 .habits43 p,.insight43 p{font-size:14px;line-height:1.55}
 .insight43 summary,.notices43 summary,.habits43 summary,#modal summary{color:var(--accent);cursor:pointer;font-size:14px;padding:14px 0}
 .record43{white-space:pre-wrap;font-size:12px;max-height:210px;overflow:auto}
+.storage44 details{margin:12px 0 14px}
+.storage44 summary{color:var(--accent);font-weight:600;font-size:14px;padding:10px 0}
+.storage44 .readout43 strong{font-size:24px;font-variant-numeric:tabular-nums}
+.capacity44{margin:16px 0 8px}
+.capacity44 .bar{margin:9px 0}
+.capacity44 .bar i{display:block}
+.capacity44 .warn{font-size:13px}
+.storage44 button[hidden]{display:none}
+#unlockForm[inert]{pointer-events:none;opacity:.66}

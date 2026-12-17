@@ -239,6 +239,7 @@ window.Fin43=(()=>{
      if(novel){FinSafe.log('audit','FL_AUDIT');throw Error(novel+'. Chưa lưu thay đổi.')}
    }
  }
- return {accrue,forecast,notifications,validateChange,inspect:FinLedger.inspect,running:()=>running,log:FinSafe.log,
-   runDaily,opened(){clock();runDaily()},stored(raw){FinSafe.rotate(raw)}}
+ let measureTimer;
+ return {storage44:true,accrue,forecast,notifications,validateChange,inspect:FinLedger.inspect,running:()=>running,log:FinSafe.log,
+   runDaily,opened(){clock();runDaily();FinSafe.measure()},stored(raw){FinSafe.rotate(raw);clearTimeout(measureTimer);measureTimer=setTimeout(()=>{if(db)FinSafe.measure()},2500)}}
 })();

@@ -82,14 +82,70 @@ const FinSafe=(()=>{
    show('Nhật ký lỗi',`<p class="muted">50 lỗi gần nhất trên thiết bị. Chỉ lưu thời điểm, nhóm và mã lỗi.</p>${rows.map(x=>`<div class="item"><strong>${esc(codes[x.area]||'Hệ thống')}</strong><br><small>${esc(when(x.at))} · ${esc(x.code)}</small></div>`).join('')||'<p>Chưa ghi nhận lỗi.</p>'}${rows.length?'<button id="clearLog43">Xóa nhật ký</button>':''}`);
    if($('#clearLog43'))$('#clearLog43').onclick=()=>{localStorage.removeItem(JOURNAL);actions.logs43()}
  };
- function panel(){
-   const size=(vaultRaw?.length||0)/1024;
-   return `<section class="card"><h3>Lưu trữ trên máy</h3><small id="saved43">${db.savedAt?'Lần lưu gần nhất · '+esc(when(db.savedAt)):'Chưa có mốc lưu'}</small>
-    <p class="muted">Sổ mã hóa · ${Math.ceil(size).toLocaleString('vi-VN')} KiB</p>
-    ${size>950||issue?'<p class="warn">Hãy xuất bản sao ra Tệp và kiểm tra dung lượng máy.</p>':''}
-    <div class="row wrap">${btn('archives43','Bản sao theo lịch')}${btn('logs43','Nhật ký lỗi · '+list().length)}</div></section>`
+ const bytesLabel=n=>n>=1048576?(n/1048576).toLocaleString('vi-VN',{maximumFractionDigits:2})+' MiB':Math.ceil(n/1024).toLocaleString('vi-VN')+' KiB';
+ const level=p=>p>=95?95:p>=85?85:p>=70?70:0;
+ let lastNotice=0,lastCloud=0;
+ const warning=p=>p>=95?'Sắp hết chỗ. Xuất bản sao trước khi ghi thêm.':p>=85?'Dung lượng còn ít. Hãy kiểm tra và xuất bản sao.':p>=70?'Đã dùng trên 70%. Nên xuất bản sao.':'';
+ function meter(name,used,quota,foot){
+   const p=100*used/quota;
+   return `<div class="capacity44"><div class="row wrap"><strong>${name}</strong><small>${p<1&&p>0?'Dưới 1':Math.floor(p)}%</small></div>
+     <div class="bar"><i style="width:${Math.min(100,p)}%;background:var(--${p>=95?'red':p>=70?'amber, #e4a139':'accent'})"></i></div>
+     <small>${bytesLabel(used)} / ${bytesLabel(quota)} · ${foot}</small>
+     ${level(p)?'<p class="warn">'+warning(p)+'</p>':''}</div>`
  }
+ async function measure(){
+   const g=generation,storage=navigator.storage;
+   let data=null,persisted=false;
+   try{data=await storage?.estimate?.();persisted=await storage?.persisted?.()}catch{}
+   if(!db||generation!==g)return;
+   const q=data?.quota,u=data?.usage;
+   const cp=(vaultRaw?.length||0)*100/8640000;
+   if(level(cp)>lastCloud){
+     lastCloud=level(cp);showToast('Gói đồng bộ ước tính · '+warning(cp))
+   }
+   const target=$('#estimate44');
+   if(q&&Number.isFinite(u)){
+     const p=u/q*100;
+     if(level(p)>lastNotice){lastNotice=level(p);showToast('Bộ nhớ trang web · '+warning(p))}
+     if(target)target.innerHTML=meter('Bộ nhớ trang web',u,q,'ước tính của trình duyệt')
+   }else if(target)target.textContent='Trình duyệt chưa cung cấp hạn mức bộ nhớ.';
+   if($('#persist44'))$('#persist44').hidden=!!persisted||!storage?.persist;
+   if($('#persistence44'))$('#persistence44').textContent=persisted?'Trình duyệt đã cấp quyền lưu bền vững. Xóa dữ liệu trang web vẫn xóa sổ.':'Giữ thêm bản JSON bên ngoài trình duyệt để phòng mất máy.'
+ }
+ actions.persist44=async()=>{
+   try{
+     const ok=await navigator.storage.persist();
+     if(db)showToast(ok?'Đã được cấp quyền lưu bền vững.':'Trình duyệt chưa cấp quyền. Dữ liệu vẫn dùng được.');
+     await measure()
+   }catch{if(db)showToast('Thiết bị chưa hỗ trợ yêu cầu này.')}
+ };
+ actions.legacy44=async()=>{
+   const g=generation,v=await FinStore.legacy();
+   if(g!==generation||!db)return;
+   if(!v?.raw)throw Error('Không tìm thấy sổ cũ.');
+   download('FinLam-truoc-4.4.json',v.raw,'application/json')
+ };
+ function panel(){
+   const size=vaultRaw?.length||0,rows=new Map();
+   for(const t of db.tx){const y=t.date.slice(0,4);rows.set(y,(rows.get(y)||0)+1)}
+   const gzip=!!vaultRaw&&JSON.parse(vaultRaw).v===2;
+   setTimeout(measure,0);
+   const approx=size+1024+rows.size*130;
+   return `<section class="card storage44"><h3>Lưu trữ trên máy</h3><small id="saved43">${db.savedAt?'Lần lưu gần nhất · '+esc(when(db.savedAt)):'Chưa có mốc lưu'}</small>
+     <div class="readout43"><small>IndexedDB · ${gzip?'Đã nén và mã hóa':'Đã mã hóa'}</small><strong>${bytesLabel(size)}</strong><small>Sổ chính · ${db.tx.length.toLocaleString('vi-VN')} bút toán, gồm cả lãi</small></div>
+     <div id="estimate44"><small>Đang kiểm tra bộ nhớ…</small></div>
+     ${issue?'<p class="warn">Chưa tạo được dự phòng. Hãy xuất bản sao ra Tệp.</p>':''}
+     <details><summary>Chi tiết theo năm và dung lượng</summary>
+     ${[...rows].sort().reverse().map(([year,n])=>'<div class="row item"><strong>'+esc(year)+'</strong><small>'+n.toLocaleString('vi-VN')+' bút toán</small></div>').join('')}
+     ${gzip?meter('Gói Cloud đầy đủ ước tính',approx,8640000,'giới hạn mỗi lần gửi của app'):''}
+     <p class="muted">Gói gửi có thể lớn hơn khi kèm nhiều thay đổi. Đây là ước tính của Fin Lâm. Xem mức sử dụng Firestore thực tế trong Firebase Console.</p>
+     <p class="muted" id="persistence44"></p><button id="persist44" data-act="persist44" hidden>Xin quyền lưu bền vững</button>
+     </details>
+     <div class="row wrap">${btn('archives43','Bản sao theo lịch')}${btn('logs43','Nhật ký lỗi · '+list().length)}${FinStore.hasLegacy()?btn('legacy44','Xuất sổ trước 4.4'):''}</div></section>`
+ }
+ window.addEventListener('pageshow',()=>{if(db)measure()});
+
  window.addEventListener('error',e=>{if(e.error)log('app',e.error)});
  window.addEventListener('unhandledrejection',e=>log('app',e.reason));
- return {get,put,log,show,rotate,panel}
+ return {get,put,log,show,rotate,panel,connection,measure}
 })();

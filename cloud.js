@@ -1,4 +1,4 @@
-/* Fin Lâm 4.3.0 · optional Firebase channel. No financial data in configuration or Auth. */
+/* Fin Lâm 4.4.0 · optional Firebase channel. No financial data in configuration or Auth. */
 (()=>{
 'use strict';
 const CFG='finlam.cloud.40.config',LINK='finlam.cloud.40.link',PART=720000,MAX_PARTS=8,KEEP=5;
@@ -29,7 +29,7 @@ const cfgText=localStorage.getItem(CFG);
 if(cfgText)try{config=parseConfig(cfgText)}catch{status='Cấu hình không hợp lệ';kind='error'}
 const who=()=>api?.user()?.uid||'';
 const atSettings=()=>db&&page==='settings'&&$('#cloudPanel');
-const fingerprint=raw=>{const o=JSON.parse(raw);return o.iv+'.'+o.ct.slice(-26)};
+const fingerprint=raw=>{const o=JSON.parse(raw);return o.from43||FinCodec.tag(o)};
 const identity=uid=>'finlam-cloud-1/'+config.projectId+'/'+uid;
 const bindingKey=uid=>identity(uid)+'/device';
 const aad=(uid,space,role)=>identity(uid)+'/'+space+'/'+role;
@@ -59,15 +59,35 @@ async function unlockSecret(uid,h,phrase,recovery){
     return b64(bytes)
   }catch{fail('FL_SECRET')}
 }
+// Preserve the 4.3 UID rules and 40 physical IDs. Up to 12 per commit
+// (8.64 MB before Firestore overhead), including a first segment of at most 8.
+const cells=r=>r.v===44?r.cells:Array.from({length:r.n},(_,i)=>r.slot*8+i);
+const journal=r=>r?.v===43||r?.v===44;
+function allocate(row,count,h){
+  const used=new Set((h?.ring||[]).slice(0,count>5?KEEP:KEEP-1).flatMap(cells));
+  const candidates=Array.from({length:40},(_,i)=>(row.slot*8+i)%40).filter(i=>!used.has(i));
+  if(count>12||count>candidates.length)fail('FL_LARGE');
+  row.cells=candidates.slice(0,count);
+  row.n=Math.min(8,count)
+}
 function checkHeader(h){
   if(h==null)return null;
   if(h.schema!==1||!safeID(h.space)||!safeID(h.rev)||!Array.isArray(h.ring)||
      h.ring.length<1||h.ring.length>KEEP||h.ring[0]?.rev!==h.rev||
      new Set(h.ring.map(o=>o.slot)).size!==h.ring.length)fail('FL_INVALID');
+  const used=new Set();
   for(const x of h.ring){
     if(!safeID(x.rev)||!Number.isInteger(x.slot)||x.slot<0||x.slot>=KEEP||!Number.isInteger(x.n)||
        x.n<1||x.n>MAX_PARTS||typeof x.iv!=='string'||x.iv.length!==16||
        typeof x.at!=='string'||!Number.isFinite(Date.parse(x.at)))fail('FL_INVALID')
+    if(x.v!==undefined&&!journal(x))fail('FL_INVALID');
+    if(x.v===44&&(!Array.isArray(x.cells)||x.cells.length>12||Math.min(8,x.cells.length)!==x.n||typeof x.full!=='boolean'))fail('FL_INVALID');
+    if(x.v===44&&x.cells.length>5&&!safeID(x.stagedAt))fail('FL_INVALID');
+    if(x.preparing&&(x.v!==44||h.ring.length!==1||x.n!==1))fail('FL_INVALID');
+    for(const id of cells(x)){
+      if(!Number.isInteger(id)||id<0||id>=40||used.has(id))fail('FL_INVALID');
+      used.add(id)
+    }
   }
   for(const prop of ['password','recovery']){
     const box=h.keys?.[prop];
@@ -78,12 +98,12 @@ function checkHeader(h){
 function capture(){
   if(!db||!key||!vaultRaw||window.Fin43?.running()||busy||unlocking||saveState==='saving')fail('FL_BUSY');
   if(!who())fail('FL_USER');
-  if(localStorage.getItem(STORE)!==vaultRaw)fail('FL_LOCAL');
+  if(!FinStore.matches(vaultRaw))fail('FL_LOCAL');
   return {uid:who(),k:key,g:generation,epoch,raw:vaultRaw,link:localStorage.getItem(LINK)}
 }
 function guard(s,unchanged=true){
   if(!db||s.epoch!==epoch||generation!==s.g||s.k!==key||s.uid!==who())fail('FL_STOP');
-  if(localStorage.getItem(LINK)!==s.link||localStorage.getItem(STORE)!==vaultRaw)fail('FL_LOCAL');
+  if(localStorage.getItem(LINK)!==s.link||!FinStore.matches(vaultRaw))fail('FL_LOCAL');
   if(unchanged&&(busy||saveState==='saving'||s.raw!==vaultRaw))fail('FL_BUSY')
 }
 async function readLink(s){
@@ -115,9 +135,8 @@ function storeLink(s,encoded){
   try{localStorage.setItem(LINK,encoded);s.link=encoded}catch{fail('FL_SPACE')}
 }
 async function readLocal(s){
-  const raw=JSON.parse(s.raw);
-  const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb(raw.iv)},s.k,unb(raw.ct));
-  const data=JSON.parse(asText(plain));
+  if(await FinStore.read()!==s.raw)fail('FL_LOCAL');
+  const data=await FinCodec.decrypt(s.raw,s.k);
   if(auditData(data).length)fail('FL_AUDIT');
   // loginMode belongs to this device. Neither the local envelope nor its key is uploaded.
   delete data.loginMode;
@@ -132,7 +151,7 @@ const baseKey='last-cloud';
 function cacheAAD(s,b,rev){return aad(s.uid,b.space,'base/'+rev)}
 async function cacheBase(s,b,data){
   try{
-    const box=await encrypt(await keyFor(unb(b.secret)),textBytes(JSON.stringify(data)),cacheAAD(s,b,b.base));
+    const box=await encrypt(await keyFor(unb(b.secret)),await FinCodec.zip(data),cacheAAD(s,b,b.base)+'/gzip');box.z=1;
     await FinSafe.put(baseKey,box)
   }catch(e){FinSafe.log('cache',e)}
 }
@@ -141,8 +160,8 @@ async function cached(s,b,rev){
     if(!rev)return null;
     const box=await FinSafe.get(baseKey);
     if(!box)return null;
-    const plain=await decrypt(await keyFor(unb(b.secret)),box,cacheAAD(s,b,rev));
-    return JSON.parse(asText(plain))
+    const plain=await decrypt(await keyFor(unb(b.secret)),box,cacheAAD(s,b,rev)+(box.z?'/gzip':''));
+    return box.z?await FinCodec.unzip(plain):JSON.parse(asText(plain))
   }catch{return null}
 }
 function checked(data){
@@ -161,16 +180,18 @@ async function readRemote(s,link,h,row){
     if(memo.has(i))return memo.get(i);
     const r=ring[i],blocks=await api.parts(s.uid,r);
     guard(s);
-    const decoded=JSON.parse(asText(await decrypt(k,{iv:r.iv,ct:blocks.join('')},boxLabel(s.uid,h.space,r))));
-    if(r.v===43){
-      if(decoded.format!==43||!!decoded.snapshot!==r.full||!Array.isArray(decoded.edits))fail('FL_INVALID')
+    const plain=await decrypt(k,{iv:r.iv,ct:blocks.join('')},boxLabel(s.uid,h.space,r));
+    const decoded=r.v===44?await FinCodec.expand(plain):JSON.parse(asText(plain));
+    if(journal(r)){
+      if(decoded.format!==r.v||!!decoded.snapshot!==r.full||!Array.isArray(decoded.edits))fail('FL_INVALID')
     }else if(decoded.schema!==3)fail('FL_INVALID');
     memo.set(i,decoded);
     return decoded
   }
+  if(row.preparing)fail('FL_SETUP');
   if(!row.v)return checked(await load(target));
-  let start=ring.findIndex((r,i)=>i>=target&&r.full&&r.v===43);
-  if(start===-1)start=ring.findIndex(r=>r.full&&r.v===43);
+  let start=ring.findIndex((r,i)=>i>=target&&r.full&&journal(r));
+  if(start===-1)start=ring.findIndex(r=>r.full&&journal(r));
   if(start<0)fail('FL_INVALID');
   let data;
   if(!s.noCache&&link.base&&start>target){
@@ -205,7 +226,8 @@ function bulkRemoval(old,data){
 async function push(s,link,h,newKeys,changeClients,approved=false){
   const data=await readLocal(s);
   if(data.demo)fail('FL_DEMO');
-  const old=h&&(await cached(s,link,h.rev)||await readRemote(s,link,h,h.ring[0]));
+  const preparing=!!h?.ring?.[0]?.preparing;
+  const old=h&&!preparing&&(await cached(s,link,h.rev)||await readRemote(s,link,h,h.ring[0]));
   guard(s);
   const device=link.device||uuid(),at=stamp();
   if(old)assertDevice(link,old);
@@ -215,16 +237,16 @@ async function push(s,link,h,newKeys,changeClients,approved=false){
   if(!self)data.clients43.push({id:device,name:clientName()+' · '+device.slice(0,4),at});
   else self.at=at;
   if(changeClients)changeClients(data.clients43);
-  const full=!h||h.ring[0].v!==43||!h.ring.slice(0,KEEP-1).some(x=>x.v===43&&x.full);
-  const row={slot:h?(h.ring[0].slot+1)%KEEP:0,rev:uuid(),at,v:43,full};
-  const payload={format:43,prev:h?.rev||null,edits:h?.ring[0].v===43?FinLedger.diff(old,data):[]};
+  const full=!h||preparing||h.ring[0].v!==44||!h.ring.slice(0,KEEP-1).some(x=>x.v===44&&x.full);
+  const row={slot:h?(h.ring[0].slot+1)%KEEP:0,rev:uuid(),at,v:44,full};
+  const payload={format:44,prev:h?.rev||null,edits:!preparing&&journal(h?.ring[0])?FinLedger.diff(old,data):[]};
   if(full)payload.snapshot=data;
-  const box=await encrypt(await keyFor(unb(link.secret)),textBytes(JSON.stringify(payload)),boxLabel(s.uid,link.space,row));
+  const box=await encrypt(await keyFor(unb(link.secret)),await FinCodec.annual(payload),boxLabel(s.uid,link.space,row));
   const parts=[];
   for(let i=0;i<box.ct.length;i+=PART)parts.push(box.ct.slice(i,i+PART));
-  if(parts.length>MAX_PARTS)fail('FL_LARGE');
-  row.n=parts.length;row.iv=box.iv;
-  const head={space:link.space,rev:row.rev,schema:1,keys:h?.keys||newKeys,ring:[row,...(h?.ring||[])].slice(0,KEEP)};
+  allocate(row,parts.length,h);row.iv=box.iv;
+  if(parts.length>5)row.stagedAt=h?.rev||row.rev;
+  const head={space:link.space,rev:row.rev,schema:1,keys:h?.keys||newKeys,ring:[row,...(preparing?[]:h?.ring||[])].slice(0,KEEP)};
   checkHeader(head);
   const next={...link,device,tag:fingerprint(s.raw),base:row.rev,at:row.at};
   const packed=await prepareLink(s,next);
@@ -255,7 +277,8 @@ async function installRemote(s,link,h,data,reason,ask,base){
   if(!ask&&($('#modal').open||document.hidden))fail('FL_BUSY');
   if(ask&&(!$('#modal').open||!$('.cloud-form')))fail('FL_CANCEL');
   if(ask)closeCloud();
-  writeVault(raw,s.raw,'Trước khi tải từ Firebase');
+  await writeVault(raw,s.raw,'Trước khi tải từ Firebase');
+  if(!db||epoch!==s.epoch||generation!==s.g||key!==s.k)fail('FL_STOP');
   db=data;saveState='saved';saveError='';txFilter={q:'',category:'',account:'',type:''};
   try{storeLink(s,packed)}finally{render()}
   if(reason||register)pending();else synced(next);
@@ -327,7 +350,7 @@ async function devices(){
   if(!h||b.base!==h.rev||b.tag!==fingerprint(s.raw))fail('FL_MOVED');
   const data=await readRemote(s,b,h,h.ring[0]);guard(s);assertDevice(b,data);
   const clients=data.clients43||[];
-  sheet('Thiết bị đồng bộ',`<p>Mỗi liên kết là một trình duyệt hoặc bản cài. Thời gian bên dưới là lần gửi gần nhất. Dừng đồng bộ có hiệu lực khi app 4.3 kết nối lại. Dữ liệu đã lưu và phiên Google vẫn còn trên máy kia.</p>
+  sheet('Thiết bị đồng bộ',`<p>Mỗi liên kết là một trình duyệt hoặc bản cài. Thời gian bên dưới là lần gửi gần nhất. Dừng đồng bộ có hiệu lực khi app 4.4 kết nối lại. Dữ liệu đã lưu và phiên Google vẫn còn trên máy kia.</p>
     ${clients.map((c,i)=>`<div class="item"><b>${esc(c.name)}${c.id===b.device?' · Máy này':''}</b><br><small>${esc(viewTime(c.at))}${c.disabled?' · Đã dừng':''}</small>
      <div class="row wrap"><button data-device="${i}">Đổi tên</button>${c.id===b.device?'':`<button data-toggle="${i}">${c.disabled?'Cho phép lại':'Dừng đồng bộ'}</button>`}</div></div>`).join('')}`);
   $('.cloud-form').onclick=e=>{
@@ -358,7 +381,8 @@ const messages={
   FL_INVALID:'Cấu trúc bản Cloud không hợp lệ. Dữ liệu trên máy vẫn được giữ.',
   FL_SPACE:'Thiết bị không đủ chỗ để ghi liên kết Cloud. Xuất bản sao trước khi dọn dung lượng.',
   FL_MOVED:'Phiên bản Cloud vừa thay đổi. Hãy kiểm tra lại.',
-  FL_LARGE:'Kho vượt giới hạn 8 phần của bản này. Hãy xuất dự phòng cục bộ.',
+  FL_SETUP:'Chưa có bản Cloud hoàn chỉnh để tải. Hãy tiếp tục gửi từ máy đã tạo sổ.',
+  FL_LARGE:'Gói đồng bộ quá lớn cho một lần ghi an toàn. Hãy xuất bản sao JSON trên máy. Chưa thay bản Cloud.',
   FL_DEMO:'Đang dùng dữ liệu mẫu. Ứng dụng không tự tải dữ liệu mẫu lên Cloud.',
   FL_AUDIT:'Bản ghi có liên kết chưa khớp. Hãy kiểm tra toàn vẹn trước khi đồng bộ.',
   FL_CONFLICT:'Cả hai nơi đều thay đổi. Xuất bản sao trên máy trước khi chọn bản giữ lại.',
@@ -476,7 +500,7 @@ async function start(){
           document.head.append(el)
         })
       }
-      if(!window.createFinFirebase)fail('FL_SDK');
+      if(window.createFinFirebase?.storage44!==true)fail('FL_SDK');
       api=await window.createFinFirebase(config,()=>{
         epoch++;mode='unknown';lastOK='';
         if(db){set('connect',who()?'Đang kiểm tra quyền truy cập.':'Đăng nhập để đồng bộ.');schedule(600)}
@@ -499,6 +523,9 @@ async function sync(force){
     if(s.link){set('error','Không tìm thấy sổ Cloud từng liên kết. Đã dừng gửi để tránh tạo nhầm. Kiểm tra tài khoản và dự án.','unknown');return}
     set('connect','Đã xác nhận quyền truy cập. Chưa có sổ trên Cloud.','create');return
   }
+  if(h.ring[0].preparing){
+    set('connect','Lần gửi sổ đầu tiên bị gián đoạn. Trên máy có đủ dữ liệu, chọn Mở bản Cloud rồi chọn Giữ sổ trên máy và gửi lên Cloud.','join');return
+  }
   if(!link||h.space!==link.space){
     set('connect','Đã có sổ trên Cloud. Nhập mật khẩu Cloud hoặc mã khôi phục để mở. Sổ trên máy chưa thay đổi.','join');return
   }
@@ -511,7 +538,7 @@ async function sync(force){
     if(model.conflicts.length)fail('FL_CONFLICT');
     return combine(s,link,h,model)
   }
-  if(!link.device&&!dirty&&!newer)return push(s,link,h);
+  if((!link.device||h.ring[0].v!==44)&&!dirty&&!newer)return push(s,link,h);
   if(!dirty&&!newer){synced(link);return}
   set('sync',newer?'Đang nhận và kiểm tra bản mới.':'Đang gửi bản mã hóa.');
   if(newer)await pull(s,link,h,h.ring[0],false);
@@ -648,6 +675,11 @@ function secretForm(verify=false){
     if(!h)fail('FL_MOVED');
     const link={space:h.space,secret:await unlockSecret(s.uid,h,v.secret,v.method==='recovery')};
     guard(s);if(!$('.cloud-form'))fail('FL_CANCEL');
+    if(h.ring[0].preparing){
+      if(verify||v.direction!=='local'||!db.tx.length)throw Error('FL_SETUP');
+      if(!confirm('Tiếp tục gửi sổ trên máy gồm '+db.tx.length+' bút toán? Bản Cloud đầu tiên chưa hoàn tất.'))return;
+      set('sync','Đang gửi lại sổ đã mã hóa.');await push(s,link,h);closeCloud();return
+    }
     if(verify){
       s.noCache=true;await readRemote(s,link,h,h.ring[0]);guard(s);
       closeCloud();showToast('Đã giải mã và kiểm tra thành công. Sổ vẫn giữ nguyên.');schedule(2000)
@@ -667,7 +699,7 @@ async function versions(resolve=false){
   if(!b)fail('FL_SECRET');
   const h=checkHeader(await api.head(s.uid));guard(s);
   if(!h||h.space!==b.space)fail('FL_MOVED');
-  const rows=h.ring.map((row,i)=>`<button type="button" data-pick="${i}"><span>${i?'Bản trước '+i:'Bản mới nhất'}</span><small>${esc(viewTime(row.at))} · ${row.v===43&&!row.full?'Thay đổi':'Toàn bộ'}</small></button>`).join('');
+  const rows=h.ring.map((row,i)=>`<button type="button" data-pick="${i}"><span>${i?'Bản trước '+i:'Bản mới nhất'}</span><small>${esc(viewTime(row.at))} · ${journal(row)&&!row.full?'Thay đổi':'Toàn bộ'}</small></button>`).join('');
   sheet(resolve?'Chọn bản giữ lại':'Lịch sử Cloud',`<p>Máy này lưu lúc ${esc(viewTime(db.savedAt||stamp()))}. Cloud cập nhật lúc ${esc(viewTime(h.ring[0].at))}.</p>
     <p>Các bản lưu thay thế toàn bộ sổ, không gộp giao dịch. Hãy xuất bản trên máy trước khi chọn.</p>
     ${button('export','Xuất bản máy ra Tệp')}
@@ -722,6 +754,7 @@ document.addEventListener('click',e=>{
   if(Object.hasOwn(jobs,cmd))task(jobs[cmd])
 });
 window.FinCloud={
+  storage44:true,
   panel,prepareRekey,active:()=>working,
   warning:()=>config&&linked()?'Máy đang liên kết Firebase. Thay đổi có thể đồng bộ và thay cả bản Cloud. Hãy xuất bản sao trước.':'',
   opened(){
