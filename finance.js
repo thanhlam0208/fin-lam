@@ -92,7 +92,7 @@ window.Fin43=(()=>{
  async function runDaily(){
    if(!db||running||document.hidden)return;
    clearTimeout(retry);retry=null;
-   if(busy||$('#modal').open||window.FinCloud?.active()){
+   if(busy||$('#modal').open||$('#ask50').open||window.FinCloud?.active()){
      retry=setTimeout(runDaily,4000);return
    }
    const day=today();

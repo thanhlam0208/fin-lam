@@ -1,9 +1,9 @@
-const CACHE='finlam-shell-v4.4.0';
-const FILES=['./','./index.html','./codec.js','./gzip.js','./store.js','./app.js','./style.css','./manifest.json','./icon.png','./logo-spp.png','./ledger.js','./safety.js','./finance.js','./finance.css','./cloud.js','./cloud.css','./firebase-sdk.js'];
-self.addEventListener('install',e=>e.waitUntil((async()=>{const c=await caches.open(CACHE);await c.addAll(FILES.map(x=>new Request(x,{cache:'reload'})));const checks={'index.html':'4.4.0','app.js':"VERSION='4.4.0'",'finance.js':'storage44:true','safety.js':'capacity44','cloud.js':'storage44:true','firebase-sdk.js':'storage44','store.js':'primary44','codec.js':'FinCodec'};
+const CACHE='finlam-shell-v5.0.0';
+const FILES=['./','./index.html','./codec.js','./gzip.js','./store.js','./app.js','./studio.js','./studio.css','./style.css','./manifest.json','./icon.png','./logo-spp.png','./ledger.js','./safety.js','./finance.js','./finance.css','./cloud.js','./cloud.css','./firebase-sdk.js'];
+self.addEventListener('install',e=>e.waitUntil((async()=>{const c=await caches.open(CACHE);await c.addAll(FILES.map(x=>new Request(x,{cache:'reload'})));const checks={'index.html':'studio.js','studio.js':'window.FinUI','studio.css':'#fab50','ledger.js':'sharedWallet','app.js':"VERSION='5.0.0'",'finance.js':'storage44:true','safety.js':'before50','cloud.js':'build50:true','firebase-sdk.js':'storage44','store.js':'pre50','codec.js':'FinCodec'};
 for(const [name,mark] of Object.entries(checks)){
  const file=await c.match('./'+name);
- if(!file||!(await file.text()).includes(mark))throw Error('Bộ tệp 4.4 chưa đầy đủ.')
+ if(!file||!(await file.text()).includes(mark))throw Error('Bộ tệp 5.0 chưa đầy đủ.')
 }
 await Promise.all(['vcb','mb','tpb','zlp','momo'].map(async x=>{try{await c.add(new Request('./logo-'+x+'.png',{cache:'reload'}))}catch{}}));})()));
 self.addEventListener('message',e=>{if(e.data==='ACTIVATE')self.skipWaiting()});

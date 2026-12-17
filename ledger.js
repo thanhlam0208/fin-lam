@@ -1,4 +1,4 @@
-/* Fin Lâm 4.3. Pure journal functions. All money is integral VND. */
+/* Fin Lâm 5.0. Pure journal functions. All money is integral VND. */
 'use strict';
 const FinLedger=(()=>{
  const names=['accounts','tx','loans','deposits','bills','debts','recurring','budgets','goals','assets'];
@@ -57,7 +57,9 @@ const FinLedger=(()=>{
    return g
  }
  const signature=t=>JSON.stringify([t.date,t.account,t.type,t.to||'',t.amount,String(t.note||'').trim().toLowerCase(),t.category||'']);
- function merge(base,local,remote,choices=[]){
+ function merge(base,local,remote,choices=[],policy={}){
+   // A one-sided omission at upgrade is not proof of intentional deletion.
+   const drops=(was,now)=>was?.some(([k])=>!now?.some(([j])=>j===k));
    const a=groups(base),l=groups(local),r=groups(remote),out=new Map(),conflicts=[];
    function decide(id,left,right,both=false){
      const i=conflicts.length;
@@ -69,7 +71,9 @@ const FinLedger=(()=>{
      let chosen;
      if(id==='meta/savedAt'||id==='meta/undoTx')chosen=left;
      else if(id==='meta/clients43')chosen=right;
-     else if(same(left,right)||same(old,right))chosen=left;
+     else if(same(left,right))chosen=left;
+     else if(policy.protect&&!id.startsWith('meta/')&&(drops(old,left)||drops(old,right)))chosen=decide(id,left,right);
+     else if(same(old,right))chosen=left;
      else if(same(old,left))chosen=right;
      else chosen=decide(id,left,right);
      if(chosen)out.set(id,chosen)
@@ -98,7 +102,8 @@ const FinLedger=(()=>{
    const oldTx=new Map(base.tx.map(t=>[t.id,t]));
    const oldAccounts=new Map(base.accounts.map(a=>[a.id,a.opening]));
    for(const [mine,theirs] of [[local,remote],[remote,local]]){
-     const checks=mine.tx.filter(t=>t.reconciled&&!same(oldTx.get(t.id),t));
+     const peers=policy.unknown?new Map(theirs.tx.map(t=>[t.id,t])):null;
+     const checks=mine.tx.filter(t=>t.reconciled&&!same(oldTx.get(t.id),t)&&!same(peers?.get(t.id),t));
      if(!checks.length)continue;
      const movements=new Map(theirs.tx.map(t=>[t.id,t]));
      const openings=new Map(theirs.accounts.map(a=>[a.id,a.opening]));
@@ -110,6 +115,21 @@ const FinLedger=(()=>{
      }
    }
    return {data,conflicts}
+ }
+ function missing(from,to){
+   const result=[];
+   for(const n of names){
+     const have=new Set(to[n].map(x=>x.id));
+     for(const x of from[n])if(!have.has(x.id))result.push([n,x])
+   }
+   return result
+ }
+ function sharedWallet(a,b){
+   const ids=new Set(a.accounts.filter(x=>x.kind!=='cash').map(x=>x.id));
+   return b.accounts.some(x=>ids.has(x.id))
+ }
+ function emptyBook(d){
+   return !names.some(n=>n!=='accounts'&&d[n].length)&&!d.accounts.some(a=>a.opening!==0)&&!d.undoTx
  }
  function validDate(s){
    return typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s
@@ -162,5 +182,5 @@ const FinLedger=(()=>{
    }
    return [...issues]
  }
- return {names,diff,apply,merge,inspect,signature,validDate}
+ return {names,missing,sharedWallet,emptyBook,diff,apply,merge,inspect,signature,validDate}
 })();

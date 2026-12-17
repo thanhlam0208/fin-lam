@@ -3,6 +3,7 @@
 'use strict';
 const FinStore=(()=>{
   const primary='primary44',legacy='legacy43';
+  let held=false,needsCopy=false;
   let current=null,copies=[],oldMode=false,hasLegacy=false,ready=false,isMissing=false;
   let signal='',channel,requestNo=0;
   const changed=()=>Error('Sổ đã thay đổi ở cửa sổ khác. Hãy tải lại trang trước khi tiếp tục.');
@@ -26,7 +27,8 @@ const FinStore=(()=>{
   async function load(){
     ready=false;
     const seq=++requestNo;
-    const [row,before]=await Promise.all([FinSafe.get(primary),FinSafe.get(legacy)]);
+    const [row,before,pre]=await Promise.all([FinSafe.get(primary),FinSafe.get(legacy),FinSafe.get('pre50')]);
+    held=!!pre?.raw;needsCopy=!!row&&!row.ready50&&!held;
     if(seq!==requestNo)return;
     const text=oldRaw();
     let meta;try{meta=JSON.parse(text||'null')}catch{throw Error('Chưa đọc được dữ liệu 4.3.')}
@@ -85,7 +87,19 @@ const FinStore=(()=>{
     })
   }
   async function transfer(raw,opened){
-    if(!oldMode)return raw;
+    if(!oldMode){
+      // Pin the exact 4.4 ciphertext once before any new sync or daily write.
+      if(needsCopy){
+        await transaction(raw,(row,store)=>{
+          if(row.ready50)throw changed();
+          store.add({raw,at:Date.now()},'pre50');
+          return {...row,ready50:true}
+        });
+        if((await FinSafe.get('pre50'))?.raw!==raw)throw changed();
+        held=true;needsCopy=false
+      }
+      return raw
+    }
     if(!published()||current!==raw)throw changed();
     const {data,k,s}=opened;
     if(auditData(data).length)throw Error('Sổ cũ có sai lệch. Đã giữ nguyên dữ liệu. Hãy đối chiếu trên bản cũ hoặc khôi phục từ bản sao.');
@@ -96,7 +110,7 @@ const FinStore=(()=>{
       JSON.stringify(financials(checked))!==JSON.stringify(financials(data)))throw Error('Chuyển đổi chưa khớp. Sổ cũ vẫn nguyên vẹn.');
     const row=await transaction(null,(_,store)=>{
       store.put({raw,at:new Date().toISOString()},legacy);
-      return {raw:packed,copies,source:raw.slice(0,96)}
+      return {ready50:true,raw:packed,copies,source:raw.slice(0,96)}
     },value=>{if(value.raw!==packed||JSON.stringify(value.copies)!==JSON.stringify(copies))throw changed()});
     // Do not touch either legacy key until both IDB writes are durable and checked.
     const [a,b]=await Promise.all([FinSafe.get(primary),FinSafe.get(legacy)]);
@@ -114,8 +128,10 @@ const FinStore=(()=>{
       if(wasLegacy)store.put({raw:expected,at:new Date().toISOString()},legacy);
       let items=previous?.copies||copies;
       if(expected&&reason&&items[0]?.raw!==expected)items=[{raw:expected,reason,at:new Date().toISOString()},...items].slice(0,MAX_BACKUPS);
-      return {raw,copies:items}
+      if(needsCopy)store.add({raw:expected,at:Date.now()},'pre50');
+      return {ready50:true,raw,copies:items}
     });
+    if(needsCopy){needsCopy=false;held=true}
     current=row.raw;copies=row.copies;oldMode=false;isMissing=false;
     if(wasLegacy){hasLegacy=true;document.getElementById('before44')?.remove()}
     announce();
@@ -169,7 +185,7 @@ const FinStore=(()=>{
   }
   window.addEventListener('storage',e=>{if((e.key===STORE||e.key===null)&&signal!==oldRaw())external()});
   window.addEventListener('pageshow',e=>{if(e.persisted&&ready)read().catch(external)});
-  return {boot,read,write,transfer,clear,peek:()=>current,backups:()=>copies.slice(),ready:()=>ready,
+  return {build50:true,hasBefore50:()=>held,boot,read,write,transfer,clear,peek:()=>current,backups:()=>copies.slice(),ready:()=>ready,
     matches:raw=>published()&&raw===current,hasLegacy:()=>hasLegacy,missing:()=>isMissing,
     legacy:()=>FinSafe.get(legacy)}
 })();

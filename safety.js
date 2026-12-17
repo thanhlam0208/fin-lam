@@ -119,6 +119,12 @@ const FinSafe=(()=>{
      await measure()
    }catch{if(db)showToast('Thiết bị chưa hỗ trợ yêu cầu này.')}
  };
+ actions.before50=async()=>{
+   const g=generation,v=await get('pre50');
+   if(!db||generation!==g)return;
+   if(!v?.raw)throw Error('Không tìm thấy bản trước khi nâng cấp.');
+   download('FinLam-truoc-5.0.json',v.raw,'application/json')
+ };
  actions.legacy44=async()=>{
    const g=generation,v=await FinStore.legacy();
    if(g!==generation||!db)return;
@@ -141,7 +147,7 @@ const FinSafe=(()=>{
      <p class="muted">Gói gửi có thể lớn hơn khi kèm nhiều thay đổi. Đây là ước tính của Fin Lâm. Xem mức sử dụng Firestore thực tế trong Firebase Console.</p>
      <p class="muted" id="persistence44"></p><button id="persist44" data-act="persist44" hidden>Xin quyền lưu bền vững</button>
      </details>
-     <div class="row wrap">${btn('archives43','Bản sao theo lịch')}${btn('logs43','Nhật ký lỗi · '+list().length)}${FinStore.hasLegacy()?btn('legacy44','Xuất sổ trước 4.4'):''}</div></section>`
+     <div class="row wrap">${btn('archives43','Bản sao theo lịch')}${btn('logs43','Nhật ký lỗi · '+list().length)}${FinStore.hasBefore50?.()?btn('before50','Xuất sổ trước 5.0'):''}${FinStore.hasLegacy()?btn('legacy44','Xuất sổ trước 4.4'):''}</div></section>`
  }
  window.addEventListener('pageshow',()=>{if(db)measure()});
 
