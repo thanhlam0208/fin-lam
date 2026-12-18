@@ -292,3 +292,26 @@ body #view section.wallet51.card:not(.hero):not(.flow-tile),body.light #view sec
 .rail51 .account-row .account-edit{cursor:pointer}
 #view .quick-actions button.smart-entry svg{fill:none}
 @media(prefers-reduced-motion:reduce){.rail51 .account-row:active{transform:none}}
+
+/* Let the entire row track the finger, including nested SVGs and text. */
+#view .entry50[data-swipe=true],#view .front50{touch-action:pan-y pinch-zoom;-webkit-touch-callout:none}
+#view .front50>*{pointer-events:none}
+#view .front50.drag{transition:none!important;will-change:transform}
+#view .revealed .front50:not(.drag){transform:translate3d(-128px,0,0)}
+#view .entry50 .tools50 button{min-height:44px;touch-action:manipulation}
+#view .entry50 .front50{transition:transform .22s cubic-bezier(.2,.85,.28,1)}
+
+#view .entry50[data-swipe=true] .front50{padding-right:44px;grid-template-columns:38px minmax(0,1fr) auto}
+#view .options52{position:absolute;z-index:2;inset:0 0 0 auto;display:grid;place-items:center;width:44px;min-height:44px;padding:0;border:0;background:transparent;color:var(--muted);touch-action:pan-y pinch-zoom;-webkit-touch-callout:none}
+#view .options52 .icon50{width:21px;height:21px;pointer-events:none}
+#view .options52:active,#view .options52:focus-visible{color:var(--accent);background:var(--tile)}
+#view .revealed .options52,#view .front50.drag+.options52{opacity:0;visibility:hidden;pointer-events:none}
+@media(max-width:390px){#view .entry50[data-swipe=true] .front50{grid-template-columns:33px minmax(0,1fr) auto}}
+@media(max-width:355px){#view .entry50[data-swipe=true] .front50{grid-template-columns:minmax(0,1fr) auto}#view .entry50[data-swipe=true] .symbol50{display:none}}
+
+#view .revealed .front50>:not(.summary52){opacity:0}
+#view .front50 .summary52{position:absolute;inset:0 9px 0 128px;display:grid;align-content:center;gap:3px;grid-template-columns:minmax(0,1fr);text-align:left;font-size:14px;font-weight:625}
+#view .summary52 span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#view .summary52 span+span{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+@media(prefers-reduced-motion:no-preference){#view .summary52{animation:show52 .18s ease-out}}
+@keyframes show52{from{opacity:.4}to{opacity:1}}

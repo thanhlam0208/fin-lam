@@ -1,4 +1,4 @@
-/* Fin Lâm 5.0 · UI only. No remote assets, tracking or financial persistence. */
+/* Fin Lâm 5.2 · UI only. No remote assets, tracking or financial persistence. */
 'use strict';
 window.FinUI=(()=>{
  const all=(s,n=document)=>Array.from(n.querySelectorAll(s));
@@ -141,7 +141,8 @@ window.FinUI=(()=>{
        ${edit?`<div class="tools50" inert><button data-act="editTx" data-id="${id}">Sửa</button><button data-act="swipeDelete" data-id="${id}">Xóa</button></div>`:''}
        <button type="button" class="front50 ${kind}" ${edit?'data-act="editTx" data-id="'+id+'"':'data-act="linked50"'}><span class="symbol50">${svg(path)}</span>
          <span class="note50"><b>${esc(title)}</b><small>${esc(info)}</small>${t.tags?'<small>'+esc(t.tags)+'</small>':''}</span>
-         <b class="value50">${move?'↔ ':plus?'+':'−'}${money(t.amount)}</b>${svg(edit?'<path d="m9 6 6 6-6 6"/>':'<rect x="6" y="10" width="12" height="10" rx="2"/><path d="M9 10V7a3 3 0 0 1 6 0v3"/>')}</button></div>`
+         <b class="value50">${move?'↔ ':plus?'+':'−'}${money(t.amount)}</b>${edit?'':svg('<rect x="6" y="10" width="12" height="10" rx="2"/><path d="M9 10V7a3 3 0 0 1 6 0v3"/>')}</button>
+       ${edit?'<button type="button" class="options52" aria-label="Sửa hoặc xóa · '+esc(title)+'" title="Sửa hoặc xóa">'+svg('<path d="M5 12h.1m6.9 0h.1m6.9 0h.1" stroke-width="3.6" stroke-linecap="round"/>')+'</button>':''}</div>`
    }).join('')
  }
  actions.resetFilter50=()=>{txFilter={q:'',category:'',account:'',type:''};render()};
@@ -319,7 +320,23 @@ window.FinUI=(()=>{
  let gesture,opened,blockClick=0,hold;
  function dismissRow(){
    if(!opened)return;
-   opened.classList.remove('revealed');opened.querySelector('.tools50').inert=true;opened=null
+   opened.classList.remove('revealed');
+   opened.querySelector('.summary52')?.remove();
+   opened.querySelector('.tools50').inert=true;opened=null
+ }
+ function revealRow(entry){
+   if(!entry?.isConnected)return;
+   dismissRow();opened=entry;entry.classList.add('revealed');
+   // Keep the selected expense recognizable even on a narrow phone.
+   const front=entry.querySelector('.front50'),summary=document.createElement('span');
+   summary.className='summary52';summary.setAttribute('aria-hidden','true');
+   for(const selector of ['.note50 b','.value50']){
+     const part=document.createElement('span');
+     part.textContent=front.querySelector(selector).textContent;
+     summary.append(part)
+   }
+   front.append(summary);
+   entry.querySelector('.tools50').inert=false
  }
  function cancelGesture(){
    clearTimeout(hold);
@@ -337,7 +354,7 @@ window.FinUI=(()=>{
    if(opened&&opened!==entry)dismissRow();
    if(target.closest('.tools50'))return;
    cancelGesture();
-   const g=gesture={x:e.clientX,y:e.clientY,id:e.pointerId,entry,front:entry?.querySelector('.front50'),was:entry===opened,toast:target.closest('#toast32')};
+   const g=gesture={start:e.timeStamp,x:e.clientX,y:e.clientY,id:e.pointerId,entry,front:entry?.querySelector('.front50'),was:entry===opened,toast:target.closest('#toast32')};
    if(nav)hold=setTimeout(()=>{
      if(gesture!==g||!db||!nav.isConnected)return;
      blockClick=performance.now()+620;cancelGesture();vibrate();
@@ -349,12 +366,13 @@ window.FinUI=(()=>{
  document.addEventListener('pointermove',e=>{
    const g=gesture;if(!g||e.pointerId!==g.id)return;
    const dx=e.clientX-g.x,dy=e.clientY-g.y;
-   if(Math.max(Math.abs(dx),Math.abs(dy))<9)return;
+   if(Math.max(Math.abs(dx),Math.abs(dy))<5)return;
    clearTimeout(hold);
    if(g.toast){if(!g.toast.hasPointerCapture?.(e.pointerId))g.toast.setPointerCapture?.(e.pointerId);return}
-   if(!g.front||(!g.drag&&Math.abs(dy)>Math.abs(dx))){cancelGesture();return}
-   if(!g.drag){g.front.setPointerCapture?.(e.pointerId);g.drag=true;g.front.classList.add('drag')}
-   const raw=dx-(g.was?128:0),ready=raw<=-61;
+   if(!g.front||(!g.drag&&Math.abs(dy)>Math.abs(dx)*1.16)){cancelGesture();return}
+   if(!g.drag){try{g.front.setPointerCapture?.(e.pointerId)}catch{}g.drag=true;g.front.classList.add('drag')}
+   const raw=dx-(g.was?128:0),ready=raw<=-32;
+
    if(ready!==!!g.ready){if(ready&&!g.was)vibrate();g.ready=ready;g.entry.classList.toggle('armed51',ready)}
    const pull=x=>22*(1-Math.exp(-x/70));
    g.front.style.transform='translateX('+(raw< -128?-128-pull(-128-raw):raw>0?pull(raw):raw)+'px)'
@@ -363,18 +381,29 @@ window.FinUI=(()=>{
    const g=gesture;if(!g||g.id!==e.pointerId)return;
    const dx=e.clientX-g.x,dy=e.clientY-g.y;
    if(g.toast&&(Math.abs(dx)>36||Math.abs(dy)>36))g.toast.hidden=true;
-   if(g.front&&(g.drag||g.was||Math.abs(dx)>40&&Math.abs(dx)>Math.abs(dy))){
-     blockClick=performance.now()+300;dismissRow();
-     if(g.was?g.drag&&dx<67:dx<=-61){
-       opened=g.entry;opened.classList.add('revealed');opened.querySelector('.tools50').inert=false
+   if(g.front&&(g.drag||g.was||Math.abs(dx)>=16&&Math.abs(dx)>Math.abs(dy))){
+     blockClick=performance.now()+230;dismissRow();
+     const flick=dx<=-16&&e.timeStamp-g.start<180;
+     if(g.was?g.drag&&dx<30:dx<=-32||flick){
+       revealRow(g.entry)
      }
    }
    cancelGesture()
  });
  document.addEventListener('pointercancel',cancelGesture);
+ $('#view').addEventListener('touchmove',e=>{
+   if(gesture?.front&&gesture.drag&&e.cancelable&&e.touches.length===1)e.preventDefault()
+ },{passive:false});
+ 
  document.addEventListener('click',e=>{
-   if(performance.now()<blockClick&&e.detail&&e.target.closest('#nav,.front50')){
-     e.preventDefault();e.stopImmediatePropagation();blockClick=0
+   if(performance.now()<blockClick&&e.detail&&e.target.closest('#nav,.front50,.options52')){
+     e.preventDefault();e.stopImmediatePropagation();blockClick=0;return
+   }
+   if(e.target.closest('.tools50 [data-act=editTx]'))dismissRow();
+   const more=e.target.closest('.options52');
+   if(db&&more){
+     revealRow(more.closest('.entry50'));
+     if(!e.detail)opened?.querySelector('.tools50 button')?.focus({preventScroll:true})
    }
  },true);
  document.addEventListener('contextmenu',e=>{if(e.target.closest('#nav'))e.preventDefault()});
@@ -499,5 +528,5 @@ window.FinUI=(()=>{
    box.addEventListener('close',()=>{if(!box.open){settle();box.querySelector('.handle51')?.remove();box.classList.remove('full51')}})
  }
 
- return {collapse,gate,advance,choose,entered,reset,prepareForm,valid,formError,fieldError,toast,askDelete,rows,afterRender}
+ return {swiping:()=>!!gesture?.front,collapse,gate,advance,choose,entered,reset,prepareForm,valid,formError,fieldError,toast,askDelete,rows,afterRender}
 })();

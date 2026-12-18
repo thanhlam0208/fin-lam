@@ -1,4 +1,4 @@
-/* Fin Lâm 5.0. Pure journal functions. All money is integral VND. */
+/* Fin Lâm 5.2. Pure journal functions. All money is integral VND. */
 'use strict';
 const FinLedger=(()=>{
  const names=['accounts','tx','loans','deposits','bills','debts','recurring','budgets','goals','assets'];
@@ -57,6 +57,11 @@ const FinLedger=(()=>{
    return g
  }
  const signature=t=>JSON.stringify([t.date,t.account,t.type,t.to||'',t.amount,String(t.note||'').trim().toLowerCase(),t.category||'']);
+ // Only a user deletion of the exact previous value authorizes its removal.
+ function proves(d,n,x){
+   return (d.trash52||[]).some(r=>r.kind===n&&r.at>Date.now()-2592000000&&r.item.id===x.id&&same(r.item,x))
+ }
+ function unexplained(from,to){return missing(from,to).some(([n,x])=>!proves(to,n,x))}
  function merge(base,local,remote,choices=[],policy={}){
    // A one-sided omission at upgrade is not proof of intentional deletion.
    const drops=(was,now)=>was?.some(([k])=>!now?.some(([j])=>j===k));
@@ -69,9 +74,12 @@ const FinLedger=(()=>{
    for(const id of new Set([...a.keys(),...l.keys(),...r.keys()])){
      const old=a.get(id),left=l.get(id),right=r.get(id);
      let chosen;
+     if(id==='meta/trash52')continue;
      if(id==='meta/savedAt'||id==='meta/undoTx')chosen=left;
      else if(id==='meta/clients43')chosen=right;
      else if(same(left,right))chosen=left;
+     else if(old?.length===1&&!id.startsWith('meta/')&&(!left||!right)&&same(old,left||right)&&proves(left?remote:local,old[0][0].split('/')[0],old[0][1]))chosen=undefined;
+     else if(!old&&(!left||!right)&&!id.startsWith('meta/')&&(left||right).some(([k,x])=>((left?remote:local).trash52||[]).some(r=>r.kind===k.split('/')[0]&&r.item.id===x.id&&!(base.trash52||[]).some(prev=>same(prev,r)))))chosen=decide(id,left,right);
      else if(policy.protect&&!id.startsWith('meta/')&&(drops(old,left)||drops(old,right)))chosen=decide(id,left,right);
      else if(same(old,right))chosen=left;
      else if(same(old,left))chosen=right;
@@ -98,6 +106,24 @@ const FinLedger=(()=>{
      rows.set(k,v)
    }
    const data=materialize(rows);
+   // A user-confirmed deletion during review also resolves an older, unmarked omission.
+   const confirmed=[];
+   conflicts.forEach(({left,right,id},i)=>{
+     if(id.startsWith('meta/')||id==='duplicate')return;
+     const discarded=choices[i]==='local'&&!left?right:choices[i]==='remote'&&!right?left:null;
+     if(discarded?.length!==1)return;
+     const [k,item]=discarded[0],kind=k.split('/')[0];
+     if(names.includes(kind)&&!rows.has(k))confirmed.push({kind,item:copy(item),at:Date.now()})
+   });
+   if(local.trash52||remote.trash52||confirmed.length){
+     const trash=new Map();
+     for(const r of [...(remote.trash52||[]),...(local.trash52||[])]){
+       const k=key(r.kind,r.item.id);
+       if(!rows.has(k)&&r.at>Date.now()-2592000000&&(!trash.has(k)||trash.get(k).at<r.at))trash.set(k,r)
+     }
+     for(const d of confirmed)trash.set(key(d.kind,d.item.id),d);
+     data.trash52=[...trash.values()].sort((a,b)=>a.at-b.at||a.item.id.localeCompare(b.item.id))
+   }
    // A correction based on an old bank balance must not silently combine with other movements.
    const oldTx=new Map(base.tx.map(t=>[t.id,t]));
    const oldAccounts=new Map(base.accounts.map(a=>[a.id,a.opening]));
@@ -182,5 +208,5 @@ const FinLedger=(()=>{
    }
    return [...issues]
  }
- return {names,missing,sharedWallet,emptyBook,diff,apply,merge,inspect,signature,validDate}
+ return {proves,unexplained,names,missing,sharedWallet,emptyBook,diff,apply,merge,inspect,signature,validDate}
 })();

@@ -1,4 +1,4 @@
-/* Fin Lâm 5.1.0 · optional Firebase channel. No financial data in configuration or Auth. */
+/* Fin Lâm 5.2.0 · optional Firebase channel. No financial data in configuration or Auth. */
 (()=>{
 'use strict';
 const CFG='finlam.cloud.40.config',LINK='finlam.cloud.40.link',PART=720000,MAX_PARTS=8,KEEP=5;
@@ -239,7 +239,7 @@ async function push(s,link,h,newKeys,changeClients){
     const accepted=link.accepted===fingerprint(s.raw);
     const oneUndo=trusted(link)&&removed.length===1&&removed[0][0]==='tx'&&
       data.undoTx?.tx?.id===removed[0][1].id&&JSON.stringify(data.undoTx.tx)===JSON.stringify(removed[0][1]);
-    if(removed.length&&!accepted&&!oneUndo)fail('FL_REVIEW')
+    if(removed.length&&!accepted&&!oneUndo&&removed.some(([n,x])=>!FinLedger.proves(data,n,x)))fail('FL_REVIEW')
   }
   data.clients43=structuredClone(old?.clients43||[]);
   let self=data.clients43.find(x=>x.id===device);
@@ -261,7 +261,13 @@ async function push(s,link,h,newKeys,changeClients){
   delete next.accepted;
   const packed=await prepareLink(s,next);
   guard(s);
-  await api.publish(s.uid,h?.rev||null,head,parts,()=>guard(s));
+  // A concurrent writer winning the Firestore transaction is not a record conflict.
+  // Re-read both versions on the next sync. Never retry publishing a stale payload.
+  try{await api.publish(s.uid,h?.rev||null,head,parts,()=>guard(s))}
+  catch(e){
+    if(e?.message==='FL_CONFLICT'&&h&&!preparing&&!changeClients&&linked())fail('FL_MOVED');
+    throw e
+  }
   guard(s,false);
   storeLink(s,packed);
   await cacheBase(s,next,data);guard(s,false);
@@ -270,7 +276,7 @@ async function push(s,link,h,newKeys,changeClients){
 }
 async function installRemote(s,link,h,data,reason,ask,base){
   guard(s);
-  if(!ask&&($('#modal').open||$('#ask50').open||document.hidden))fail('FL_BUSY');
+  if(!ask&&($('#modal').open||$('#ask50').open||window.FinUI?.swiping?.()||document.hidden))fail('FL_BUSY');
   if(ask&&(!$('#modal').open||!$('.cloud-form')))fail('FL_CANCEL');
   data=structuredClone(checked(data));
   delete data.clients43;
@@ -288,7 +294,7 @@ async function installRemote(s,link,h,data,reason,ask,base){
   const latest=checkHeader(await api.head(s.uid));
   if(latest?.rev!==h.rev)fail('FL_MOVED');
   guard(s);
-  if(!ask&&($('#modal').open||$('#ask50').open||document.hidden))fail('FL_BUSY');
+  if(!ask&&($('#modal').open||$('#ask50').open||window.FinUI?.swiping?.()||document.hidden))fail('FL_BUSY');
   if(ask&&(!$('#modal').open||!$('.cloud-form')))fail('FL_CANCEL');
   if(ask)closeCloud();
   busy=true;
@@ -325,7 +331,7 @@ async function compare(s,b,h,review=false){
   // A missing common ancestor (eviction or relink) makes the union a proposal
   // only. Do not infer deletion or choose a winner by timestamp.
   const unknown=!prior;
-  const policy={unknown,protect:review||!trusted(b)||b.tag==='pending'||unknown};
+  const policy={unknown,protect:true};
   const local=clean(actual),remote=clean(master);
   const base=prior?clean(checked(prior)):Object.fromEntries(FinLedger.names.map(n=>[n,[]]));
   return {local,remote,base,master,policy,...FinLedger.merge(base,local,remote,[],policy)}
@@ -344,7 +350,7 @@ async function combine(s,b,h,model,manual=false){
   try{checked(data)}catch{fail('FL_REVIEW')}
   const before=financials(local),after=financials(data);
   if(!manual&&after.overdraft>Math.max(before.overdraft,financials(remote).overdraft))fail('FL_REVIEW');
-  if(!manual&&policy.protect&&(FinLedger.missing(local,data).length||FinLedger.missing(remote,data).length))fail('FL_REVIEW');
+  if(!manual&&policy.protect&&(FinLedger.unexplained(local,data)||FinLedger.unexplained(remote,data)))fail('FL_REVIEW');
   const unchanged=equivalent(data,remote);
   if(!manual&&unchanged&&equivalent(local,remote)&&b.device&&master.clients43?.some(c=>c.id===b.device)&&h.ring[0].v===44)
     return markCurrent(s,b,h,master);
@@ -360,13 +366,18 @@ function describe(list){
   const x=list[0][1];
   if(typeof x!=='object'||x===null)return esc(String(x));
   const num=x.amount??x.principal??x.opening??x.limit??x.saved;
-  return esc([x.name||x.note||x.category||'Tùy chọn',x.date||x.due||x.end,x.type,x.account?account(x.account):'',num!=null?(db.preferences.hide?'•••• ₫':money(num)):''].filter(Boolean).join(' · '))
+  const type=kinds52[list[0][0].split('/')[0]]||'';
+  const amt=n=>db.preferences.hide?'•••• ₫':money(n);
+  if(type==='Mục tiêu')return esc([type,x.name,'Đã góp '+amt(x.saved),'Mục tiêu '+amt(x.target)].join(' · '));
+  const label=({out:'Chi',in:'Thu',transfer:'Chuyển',adjustIn:'Điều chỉnh tăng',adjustOut:'Điều chỉnh giảm'})[x.type]||x.type;
+  return esc([type,x.name||x.note||x.category||'Tùy chọn',x.date||x.due||x.end||x.month,label,x.account?account(x.account):'',num!=null?amt(num):''].filter(Boolean).join(' · '))
 }
 function reviewSummary(m){
   const a=FinLedger.missing(m.local,m.remote),b=FinLedger.missing(m.remote,m.local);
   const summary=(title,rows)=>rows.length?'<details><summary>'+title+' · '+rows.length+' mục</summary>'+
     rows.slice(0,50).map(([n,x])=>'<p>'+describe([[n,x]])+'</p>').join('')+(rows.length>50?'<small>Hiện 50 mục đầu. Xuất cả hai bản để kiểm tra thêm.</small>':'')+'</details>':'';
-  return '<p>Máy có '+m.local.tx.length+' bút toán. Cloud có '+m.remote.tx.length+' bút toán, gồm cả lãi.</p>'+
+  const count=d=>FinLedger.names.reduce((n,k)=>n+d[k].length,0);
+  return '<p>Toàn bộ sổ · Máy có '+count(m.local)+' mục, Cloud có '+count(m.remote)+' mục.</p>'+
     summary('Chỉ trên máy',a)+summary('Chỉ trên Cloud',b)
 }
 async function review(s,b,h){
@@ -381,10 +392,10 @@ async function review(s,b,h){
   }
   guard(s);
   const prefix=m.policy.unknown?'<p class="warn">Thiếu mốc chung. Bản gộp giữ các mục riêng của cả hai bên, có thể gồm cả mục từng xóa. Kiểm tra trước khi lưu.</p>':'<p>Giữ các thay đổi độc lập. Chỉ những mục khác nhau dưới đây cần bạn chọn.</p>';
-  sheet('Hợp nhất giao dịch',prefix+reviewSummary(m)+exports+
+  sheet('Đối chiếu thay đổi',prefix+reviewSummary(m)+exports+
     m.conflicts.map((x,i)=>`<div class="item"><b>${x.both?'Có thể ghi trùng':!x.left||!x.right?'Có mục bị xóa':'Hai bản khác nhau'} · ${i+1}</b>
       <p>Máy · ${describe(x.left)}<br>Cloud · ${describe(x.right)}</p>
-      <details><summary>Chi tiết hai bản</summary>${db.preferences.hide?'Hiện số dư để xem chi tiết.':'<pre class="record43">'+esc(JSON.stringify([x.left,x.right],null,2))+'</pre>'}</details>
+      <small>${!x.left||!x.right?'Chỉ chọn xóa nếu bạn đã chủ động bỏ mục này.':'Hãy kiểm tra cả hai bản trước khi chọn.'}</small>
       <select name="v${i}" required aria-label="Chọn bản ${i+1}"><option value="">Chọn cách xử lý</option><option value="local">${x.left?'Dùng mục trên máy':'Xóa theo máy'}</option><option value="remote">${x.right?'Dùng mục trên Cloud':'Xóa theo Cloud'}</option>${x.both?'<option value="both">Hai giao dịch khác nhau, giữ cả hai</option>':''}</select></div>`).join(''),
     'Xem lại và hợp nhất',async v=>{
       guard(s);
@@ -525,8 +536,9 @@ function set(k,msg='',newMode=mode){
   kind=k;detail=msg;mode=newMode;paint()
 }
 function synced(b){
-  lastOK=b.at;set('ready','Máy và Cloud đang dùng cùng một phiên bản.','linked')
+  retry52=0;lastOK=b.at;set('ready','Máy và Cloud đang dùng cùng một phiên bản.','linked')
 }
+let retry52=0;
 function handle(e){
   const c=e?.message?.startsWith('FL_')?e.message:e?.code||'';
   if(c==='FL_STOP'||!db)return;
@@ -537,6 +549,12 @@ function handle(e){
   if((c==='FL_REVIEW'||c==='FL_SEPARATE')&&linked()){set('conflict',messages[c],'conflict');const err=$('#cloudError');if(err)err.textContent=messages[c];return}
   if(c==='FL_CONFLICT'&&!linked()){set('connect','Cloud vừa thay đổi. Kiểm tra kết nối để đối chiếu lại.','unknown');return}
   if(c==='FL_CONFLICT'){set('conflict',messages[c],'conflict');return}
+  if(['unavailable','deadline-exceeded','aborted','auth/network-request-failed','FL_MOVED'].includes(c)&&linked()&&mode!=='conflict'&&retry52<5){
+    const delay=2**(++retry52);schedule(delay*1000);
+    set('pending','Đã giữ bản trên máy. Thử lại sau '+delay+' giây.');
+    const el=$('#cloudError');if(el)el.textContent='Cloud vừa thay đổi hoặc kết nối gián đoạn. Đóng để kiểm tra lại.';
+    return
+  }
   const msg=messages[c]||(e?.name==='OperationError'?'Không xác thực được dữ liệu mã hóa. Chưa thay sổ trên máy.':e?.name==='QuotaExceededError'?messages.FL_SPACE:'Chưa thể hoàn tất. Kiểm tra mạng, dự án Firebase và thử lại.'+(typeof c==='string'&&/^[a-z/-]{1,48}$/.test(c)?' ('+c+')':''));
   set(c==='FL_OFFLINE'||!online()?'offline':c==='FL_DEMO'?'paused':'error',msg);
   const err=$('#cloudError');if(err)err.textContent=msg
@@ -553,14 +571,14 @@ function schedule(ms){
   if(!db||!config)return;
   timeout=setTimeout(()=>{
     if(!db||document.hidden)return;
-    if(working||busy||unlocking||$('#modal').open||$('#ask50').open||window.Fin43?.running()){schedule(3000);return}
+    if(working||busy||unlocking||$('#modal').open||$('#ask50').open||window.FinUI?.swiping?.()||window.Fin43?.running()){schedule(3000);return}
     task(()=>sync(false))
   },ms)
 }
 function pending(){
   if(!db||!config||!linked())return;
   if(mode!=='conflict')set(online()?'pending':'offline',online()?'Đã lưu trên máy. Đang chờ gửi bản mã hóa.':'Đã lưu trên máy. Chờ mạng để đồng bộ.');
-  schedule(1300)
+  schedule(1750)
 }
 async function start(){
   if(!config||api)return;
@@ -575,7 +593,7 @@ async function start(){
       }
       if(window.createFinFirebase?.storage44!==true)fail('FL_SDK');
       api=await window.createFinFirebase(config,()=>{
-        epoch++;mode='unknown';lastOK='';
+        epoch++;mode='unknown';lastOK='';retry52=0;
         if(db){set('connect',who()?'Đang kiểm tra quyền truy cập.':'Đăng nhập để đồng bộ.');schedule(600)}
       })
     })()
@@ -816,11 +834,11 @@ document.addEventListener('click',e=>{
   if(Object.hasOwn(jobs,cmd))task(jobs[cmd])
 });
 window.FinCloud={
-  storage44:true,build50:true,
+  build52:true,storage44:true,build50:true,
   refresh(){if(config&&linked())schedule(50);else showToast("Đã làm mới sổ trên máy")},panel,prepareRekey,active:()=>working,
   warning:()=>config&&linked()?'Máy đang liên kết Firebase. Thay đổi có thể đồng bộ và thay cả bản Cloud. Hãy xuất bản sao trước.':'',
   opened(){
-    epoch++;mode='unknown';lastOK='';
+    epoch++;mode='unknown';lastOK='';retry52=0;
     if(config){set(online()?'pending':'offline','Đang kiểm tra liên kết.');schedule(350)}
   },
   locked(){epoch++;operation++;working=false;clearTimeout(timeout);lastOK='';mode='unknown';detail='';kind='idle'},
