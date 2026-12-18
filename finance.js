@@ -92,7 +92,7 @@ window.Fin43=(()=>{
  async function runDaily(){
    if(!db||running||document.hidden)return;
    clearTimeout(retry);retry=null;
-   if(busy||$('#modal').open||$('#ask50').open||window.FinCloud?.active()){
+   if(busy||$('#modal').open||$('#ask50').open||window.FinUI?.swiping?.()||window.FinCloud?.active()){
      retry=setTimeout(runDaily,4000);return
    }
    const day=today();
@@ -130,9 +130,9 @@ window.Fin43=(()=>{
      '<div id="reconcile43" aria-live="polite"></div><small>Kiểm tra các dòng gần nhất trước khi lưu. Điều chỉnh số dư không tính vào thu chi.</small>',
      v=>{
        const a=wallets.find(x=>x.id===v.account),delta=+v.actual-balance(a);
-       if(!delta){showToast('Số dư đã khớp');return}
+       if(!delta){showToast('Đã khớp số dư.');return}
        if(!confirm('Điều chỉnh '+a.name+' từ '+fmt(balance(a))+' thành '+fmt(+v.actual)+'?'))throw Error('Đã hủy thao tác');
-       return upsert('tx',{id:uid(),type:delta>0?'adjustIn':'adjustOut',account:a.id,amount:Math.abs(delta),date:today(),time:new Date().toTimeString().slice(0,5),category:'Khác',note:'Đối soát số dư',reconciled:true})
+       return upsert('tx',{id:uid(),type:delta>0?'adjustIn':'adjustOut',account:a.id,amount:Math.abs(delta),date:today(),time:new Date().toTimeString().slice(0,5),category:'Khác',note:'Đối soát số dư',reconciled:true}).then(notice=>{if(db&&!notice)showToast('Đã đối soát và cập nhật số dư.')})
      });
    const form=$('#editor');
    const paint=()=>{
@@ -240,6 +240,6 @@ window.Fin43=(()=>{
    }
  }
  let measureTimer;
- return {storage44:true,accrue,forecast,notifications,validateChange,inspect:FinLedger.inspect,running:()=>running,log:FinSafe.log,
+ return {build53:true,storage44:true,accrue,forecast,notifications,validateChange,inspect:FinLedger.inspect,running:()=>running,log:FinSafe.log,
    runDaily,opened(){clock();runDaily();FinSafe.measure()},stored(raw){FinSafe.rotate(raw);clearTimeout(measureTimer);measureTimer=setTimeout(()=>{if(db)FinSafe.measure()},2500)}}
 })();
