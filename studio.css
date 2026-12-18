@@ -316,7 +316,7 @@ body #view section.wallet51.card:not(.hero):not(.flow-tile),body.light #view sec
 @media(prefers-reduced-motion:no-preference){#view .summary52{animation:show52 .18s ease-out}}
 @keyframes show52{from{opacity:.4}to{opacity:1}}
 
-/* Fin Lâm 5.3.1 · surfaces and interaction */
+/* Fin Lâm 5.3.2 · surfaces and interaction */
 :root{
  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:20px;--s6:24px;--s8:32px;--s10:40px;--s12:48px;
  --bg:#0b1116;--card:#151f28;--elevated:#1d2b36;--modal:#19252f;--tile:#21313e;
@@ -324,7 +324,7 @@ body #view section.wallet51.card:not(.hero):not(.flow-tile),body.light #view sec
  --shadow-low:0 2px 8px rgba(0,0,0,.15);
  --shadow-raised:inset 0 1px 0 #ffffff06,0 4px 16px rgba(0,0,0,.25);
  --shadow-sheet:inset 0 1px 0 #ffffff0d,0 -12px 48px #0000003d;
- --float:var(--shadow-low);--spring53:cubic-bezier(.16,.8,.27,1);--ease531:cubic-bezier(.2,.9,.3,1);--focus53:#96fcd4;
+ --float:var(--shadow-low);--spring53:cubic-bezier(.16,.8,.27,1);--ease532:cubic-bezier(.2,.9,.3,1);--focus53:#96fcd4;
  --deep:#093831;--mid:#156b57;--pale:#c6ffdf;--wash:#07111bc4;--fg-cta:#06291f;
 }
 body.light{
@@ -435,7 +435,7 @@ body #view section.recent50.card:not(.hero):not(.flow-tile),body.light #view sec
 }
 #view .recent50 .entry50 .front50{background:var(--elevated)}
 #view .recent50>.row{margin-bottom:var(--s2)}
-#view .entry50 .front50{background:var(--card);gap:var(--s2);min-height:68px;padding-block:var(--s3);transition:transform .24s var(--ease531)}
+#view .entry50 .front50{background:var(--card);gap:var(--s2);min-height:68px;padding-block:var(--s3);transition:transform .24s var(--ease532)}
 @media(min-width:391px){#view .entry50[data-swipe=true] .front50{grid-template-columns:40px minmax(0,1fr) auto}}
 #view .front50 .symbol50{width:40px;height:40px;border-radius:var(--s4);background:color-mix(in srgb,var(--accent) 9%,var(--card));color:var(--accent)}
 #view .entry50 .front50.debit .symbol50{color:var(--red);background:color-mix(in srgb,var(--red) 10%,var(--card))}
@@ -447,7 +447,7 @@ body #view section.recent50.card:not(.hero):not(.flow-tile),body.light #view sec
 #view .note50 small{font-size:12px;color:var(--muted);font-weight:460}
 #view .entry50 .value50{font-weight:680;font-size:clamp(13px,3.7vw,16px);letter-spacing:-.022em}
 #view .entry50+.entry50{border-color:var(--line-soft)}
-#view .entry50 .tools50{padding:var(--s2) 0 var(--s2) var(--s1);gap:var(--s1);opacity:.29;scale:.92;transition:opacity .13s,scale .24s var(--ease531)}
+#view .entry50 .tools50{padding:var(--s2) 0 var(--s2) var(--s1);gap:var(--s1);opacity:.29;scale:.92;transition:opacity .13s,scale .24s var(--ease532)}
 #view .entry50:is(.armed51,.revealed) .tools50{opacity:1;scale:1}
 #view .entry50 .tools50 button{border-radius:var(--s4);padding:0 var(--s1);background:color-mix(in srgb,var(--accent) 15%,var(--card));color:var(--accent);font-size:14px;font-weight:650}
 #view .entry50 .tools50 button+button{background:#c33249;color:white}
@@ -462,17 +462,10 @@ body #view section.recent50.card:not(.hero):not(.flow-tile),body.light #view sec
 #nav button.active svg{stroke-width:2.65;transform:scale(1.06);fill:color-mix(in srgb,var(--accent) 21%,transparent)}
 #nav button.active:before,.track51{border-radius:var(--s4);background:color-mix(in srgb,var(--accent) 14%,transparent);box-shadow:inset 0 1px 0 #ffffff06}
 #nav button.active{font-weight:725}
-#nav [data-page]{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--s1);padding:var(--s1) 0;min-width:0}
+#nav [data-page]{flex:1 1 0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--s1);padding:var(--s1) 0;min-width:0}
 #nav [data-page] svg{display:block;margin:0}
 #nav .caption531{font-size:clamp(10px,2.55vw,12px);line-height:1.25;white-space:nowrap;letter-spacing:-.25px}
-#nav #fab531{
- flex:0 0 48px;width:48px;min-height:48px;height:48px;align-self:center;display:grid;place-items:center;
- background:var(--accent);color:var(--fg-cta);margin-left:var(--s1);padding:0;border:none;border-radius:50%;
- box-shadow:inset 0 1px 0 #ffffff40,0 4px 16px color-mix(in srgb,var(--accent) 17%,transparent)
-}
-#nav #fab531 svg{width:24px;height:24px;margin:0;stroke-width:2.65}
-#nav #fab531:active{transform:scale(.94)}
-@media(max-width:390px){
+@media(max-width:355px){
  #nav [data-page=wealth] .caption531{font-size:0}
  #nav [data-page=wealth] .caption531:after{content:"Ví";font-size:10px}
 }
@@ -532,7 +525,6 @@ body.light #view .entry50 .front50.debit .symbol50{color:#ab2441}
  #view .hero .big.compact53{font-size:20px}
  #view .hero>.balance-eye{min-block-size:calc(1.22 * clamp(24px,7.8vw,28px) + var(--s4))}
  #nav{padding-inline:max(4px,env(safe-area-inset-left)) max(4px,env(safe-area-inset-right))}
- #nav #fab531{flex-basis:44px;width:44px;height:44px;min-height:44px}
  #view .recent50 .text50{font-size:12px}
  #view section.card.recent50>.row h3{font-size:16px}
  #view .flow-tile small{font-size:12px}

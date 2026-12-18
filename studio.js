@@ -1,4 +1,4 @@
-/* Fin Lâm 5.3.1 · UI only. No remote assets, tracking or financial persistence. */
+/* Fin Lâm 5.3.2 · UI only. No remote assets, tracking or financial persistence. */
 'use strict';
 window.FinUI=(()=>{
  const all=(s,n=document)=>Array.from(n.querySelectorAll(s));
@@ -413,7 +413,7 @@ window.FinUI=(()=>{
    if(nav)hold=setTimeout(()=>{
      if(gesture!==g||!db||!nav.isConnected)return;
      blockClick=performance.now()+620;cancelGesture();vibrate();
-     const act=nav.id==='fab531'?'paste':shortcuts[nav.dataset.page];
+     const act=shortcuts[nav.dataset.page];
      if(act==='csv43'){page='stats';render();$('.insight43')?.scrollIntoView({block:'start'});return}
      Promise.resolve(actions[act]?.()).catch(e=>toast(e.message,'error'))
    },500)
@@ -606,5 +606,5 @@ window.FinUI=(()=>{
    box.addEventListener('close',()=>{if(!box.open){settle();box.querySelector('.handle51')?.remove();box.classList.remove('full51')}})
  }
 
- return {build531:true,build53:true,pulse51,inserted,swiping:()=>!!gesture?.front,collapse,gate,advance,choose,entered,reset,prepareForm,valid,formError,fieldError,toast,askDelete,rows,afterRender}
+ return {build532:true,build53:true,pulse51,inserted,swiping:()=>!!gesture?.front,collapse,gate,advance,choose,entered,reset,prepareForm,valid,formError,fieldError,toast,askDelete,rows,afterRender}
 })();
