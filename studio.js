@@ -1,4 +1,4 @@
-/* Fin Lâm 5.3 · UI only. No remote assets, tracking or financial persistence. */
+/* Fin Lâm 5.3.1 · UI only. No remote assets, tracking or financial persistence. */
 'use strict';
 window.FinUI=(()=>{
  const all=(s,n=document)=>Array.from(n.querySelectorAll(s));
@@ -289,8 +289,11 @@ window.FinUI=(()=>{
      vibrate();
      if(!reduce()){
        const saved=msg.includes('công nợ')?$('#view [data-act=debt]:not([data-id])')?.closest('.card'):
-         msg.includes('thêm ví')?$('.wallet51,.account-row'):$('section.hero');
-       saved?.animate?.([{scale:'.991'},{scale:'1.004',offset:.62},{scale:'1'}],{duration:280,easing:'ease-out'})
+         msg.includes('thêm ví')?$('.wallet51')||all('.account-row').at(-1):
+         msg.includes('đối soát')?$('.hero-foot')||$('.hero'):
+         $('#view .entry50.in53')||$('.hero');
+       saved?.animate?.([{scale:'.98'},{scale:'1.012',offset:.6},{scale:'1'}],
+         {duration:300,easing:'cubic-bezier(.16,.8,.27,1)'})
      }
    }
  }
@@ -311,12 +314,18 @@ window.FinUI=(()=>{
    if(!updates.length||reduce())return;
    // Hold the final amount's footprint so the privacy button stays put.
    for(const u of updates){const rect=u.el.getBoundingClientRect();u.width=rect.width;u.height=rect.height}
-   for(const {el,width,height} of updates){el.style.minInlineSize=width+'px';el.style.minBlockSize=height+'px'}
+   for(const u of updates){
+     const {el,width,height,was,value}=u;
+     // If the old amount was wider, cross-fade to the final value rather than move the row.
+     u.fade=money(was).length>money(value).length;
+     if(u.fade){el.animate([{opacity:.5},{opacity:1}],{duration:230});continue}
+     el.style.minInlineSize=width+'px';el.style.minBlockSize=height+'px'
+   }
    const start=performance.now(),g=generation;
    function frame(now){
      if(!db||generation!==g||db.preferences.hide)return;
      const p=Math.max(0,Math.min(1,(now-start)/380));
-     for(const {el,value,was,final} of updates)if(el.isConnected)el.textContent=p===1?final:money(Math.round(value+(was-value)*(1-p)**3));
+     for(const {el,value,was,final,fade} of updates)if(!fade&&el.isConnected)el.textContent=p===1?final:money(Math.round(value+(was-value)*(1-p)**3));
      if(p<1)animation=requestAnimationFrame(frame);
      else for(const {el} of updates){el.style.minInlineSize='';el.style.minBlockSize=''}
    }
@@ -329,7 +338,7 @@ window.FinUI=(()=>{
  }
  function afterRender(){
    const v=$('#view');
-   if(page==='home')pulse51(v);
+
    const active=$('#nav button.active');
    if(active&&lastPage!==page){
      const current=active.getBoundingClientRect().left;
@@ -382,7 +391,11 @@ window.FinUI=(()=>{
  function cancelGesture(){
    clearTimeout(hold);
    if(gesture?.front){gesture.entry.classList.remove('armed51');gesture.front.style.transform='';gesture.front.classList.remove('drag')}
-   if(gesture?.toast){gesture.toast.style.translate='';gesture.toast.style.opacity=''}
+   if(gesture?.toast){
+     const n=gesture.toast;
+     if(n.style.translate&&!reduce())n.animate([{translate:n.style.translate,opacity:n.style.opacity},{translate:'0 0',opacity:1}],{duration:190,easing:'cubic-bezier(.2,.9,.3,1)'});
+     n.style.translate='';n.style.opacity=''
+   }
    gesture=null
  }
  const cloud=$('#cloudBadge');
@@ -400,7 +413,7 @@ window.FinUI=(()=>{
    if(nav)hold=setTimeout(()=>{
      if(gesture!==g||!db||!nav.isConnected)return;
      blockClick=performance.now()+620;cancelGesture();vibrate();
-     const act=shortcuts[nav.dataset.page];
+     const act=nav.id==='fab531'?'paste':shortcuts[nav.dataset.page];
      if(act==='csv43'){page='stats';render();$('.insight43')?.scrollIntoView({block:'start'});return}
      Promise.resolve(actions[act]?.()).catch(e=>toast(e.message,'error'))
    },500)
@@ -430,7 +443,7 @@ window.FinUI=(()=>{
  document.addEventListener('pointerup',e=>{
    const g=gesture;if(!g||g.id!==e.pointerId)return;
    const dx=e.clientX-g.x,dy=e.clientY-g.y;
-   if(g.toast&&(Math.abs(dx)>36||Math.abs(dy)>36)){
+   if(g.toast&&(Math.abs(dx)>32||Math.abs(dy)>32)){
      dismissToast53(g.toast,dx,dy);g.toast=null
    }
    if(g.front&&(g.drag||g.was||Math.abs(dx)>=16&&Math.abs(dx)>Math.abs(dy))){
@@ -502,12 +515,11 @@ window.FinUI=(()=>{
    const a=row.animate([{height:pixels,opacity:1,transform:'none'},
      {height:pixels,opacity:0,transform:'translateX(-16px)',offset:.38},
      {height:'0px',opacity:0,transform:'translateX(-16px)'}],
-     {duration:245,easing:'cubic-bezier(.24,.58,.35,1)',fill:'forwards'});
+     {duration:296,easing:'cubic-bezier(.21,.62,.28,1)',fill:'forwards'});
    await a.finished.catch(()=>{})
  }
- function pulse51(v){
-   const now=today(),from=dateShift(-6),prior=dateShift(-13),hero=v.querySelector('.hero');
-   if(!hero)return;
+ function pulse51(){
+   const now=today(),from=dateShift(-6),prior=dateShift(-13);
    const due=[...upcoming(),...db.debts.filter(x=>x.amount>0&&x.due).map(x=>({date:x.due,kind:'Công nợ'}))]
      .filter(x=>x.date&&dayDiff(now,x.date)<=7).sort((a,b)=>a.date.localeCompare(b.date))[0];
    let hint='',target='stats',trend='M3 17l6-6 4 4 8-9m-6 0h6v6';
@@ -525,14 +537,7 @@ window.FinUI=(()=>{
      hint=last?(recent===last?'Chi 7 ngày qua bằng 7 ngày trước':('Chi 7 ngày qua '+(recent>last?'tăng ':'giảm ')+(delta<.1?'dưới 0,1':delta.toLocaleString('vi-VN',{maximumFractionDigits:1}))+'% so với 7 ngày trước')):recent?'Bạn đã chi '+money(recent)+' trong 7 ngày qua.':'Chưa ghi khoản chi nào trong 7 ngày qua.';
      if(last>recent)trend='M3 7l6 6 4-4 8 9m-6 0h6v-6'
    }
-   if(hint)hero.insertAdjacentHTML('afterend','<button class="pulse51" data-page="'+target+'">'+svg('<path d="'+trend+'"/>')+'<span>'+esc(hint)+'</span>'+svg('<path d="m9 6 6 6-6 6"/>')+'</button>');
-   const block=v.querySelector('.account-row')?.parentElement;
-   if(block){
-     block.classList.add('wallet51');
-     const rail=document.createElement('div');rail.className='rail51';
-     for(const item of all('.account-row',block))rail.append(item);
-     block.append(rail);v.querySelector('.recent50')?.before(block)
-   }
+   return hint?'<button class="pulse51" data-page="'+target+'">'+svg('<path d="'+trend+'"/>')+'<span>'+esc(hint)+'</span>'+svg('<path d="m9 6 6 6-6 6"/>')+'</button>':''
  }
  // Keep the platform focus trap and accessibility semantics behind the touch sheet.
  for(const box of [$('#modal'),$('#ask50')]){
@@ -566,7 +571,7 @@ window.FinUI=(()=>{
        drag.points.push([e.timeStamp,e.clientY]);
        while(drag.points.length>2&&e.timeStamp-drag.points[0][0]>95)drag.points.shift();
        box.classList.toggle('armed53',dy>drag.distance);
-       const delta=dy>0?dy*.92:-20*(1-Math.exp(dy/70));
+       const delta=dy>0?dy*.84+12*(1-Math.exp(-dy/90)):-20*(1-Math.exp(dy/72));
        box.style.transform='translate3d(0,'+delta+'px,0)'
      };
      h.onpointercancel=settle;
@@ -583,7 +588,7 @@ window.FinUI=(()=>{
        const close=dy>drag.distance||flick;
        settle();
        if(Math.abs(dy)<6)return;
-       ignore=performance.now()+400;
+       ignore=performance.now()+330;
        if(dy< -35)box.classList.add('full51');
        else if(close)dismiss();
        else if(dy>38)box.classList.remove('full51')
@@ -601,5 +606,5 @@ window.FinUI=(()=>{
    box.addEventListener('close',()=>{if(!box.open){settle();box.querySelector('.handle51')?.remove();box.classList.remove('full51')}})
  }
 
- return {build53:true,inserted,swiping:()=>!!gesture?.front,collapse,gate,advance,choose,entered,reset,prepareForm,valid,formError,fieldError,toast,askDelete,rows,afterRender}
+ return {build531:true,build53:true,pulse51,inserted,swiping:()=>!!gesture?.front,collapse,gate,advance,choose,entered,reset,prepareForm,valid,formError,fieldError,toast,askDelete,rows,afterRender}
 })();

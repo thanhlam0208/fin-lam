@@ -1,4 +1,4 @@
-/* Fin Lâm 5.3.0 · optional Firebase channel. No financial data in configuration or Auth. */
+/* Fin Lâm 5.3.1 · optional Firebase channel. No financial data in configuration or Auth. */
 (()=>{
 'use strict';
 const CFG='finlam.cloud.40.config',LINK='finlam.cloud.40.link',PART=720000,MAX_PARTS=8,KEEP=5;
@@ -834,7 +834,7 @@ document.addEventListener('click',e=>{
   if(Object.hasOwn(jobs,cmd))task(jobs[cmd])
 });
 window.FinCloud={
-  build53:true,build52:true,storage44:true,build50:true,
+  build531:true,build53:true,build52:true,storage44:true,build50:true,
   refresh(){if(config&&linked())schedule(50);else showToast("Đã làm mới sổ trên máy")},panel,prepareRekey,active:()=>working,
   warning:()=>config&&linked()?'Máy đang liên kết Firebase. Thay đổi có thể đồng bộ và thay cả bản Cloud. Hãy xuất bản sao trước.':'',
   opened(){
