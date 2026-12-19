@@ -116,7 +116,7 @@ function download(name,data,type){let a=document.createElement('a');a.href=URL.c
 const actions={addTx:()=>txEdit(),editTx:id=>txEdit(db.tx.find(t=>t.id===id)),addAccount:()=>accountEdit(),editAccount:id=>accountEdit(db.accounts.find(a=>a.id===id)),reconcile:()=>dialog('Đối soát',select('Ví','account',accounts())+moneyField('Số dư thực tế','actual','',-9000000000000),v=>{let a=db.accounts.find(a=>a.id===v.account),delta=+v.actual-balance(a);if(!delta)return;return upsert('tx',{id:uid(),type:delta>0?'adjustIn':'adjustOut',account:a.id,amount:Math.abs(delta),date:today(),category:'Khác',note:'Đối soát số dư'})}),budget:id=>planEdit('budget',id),goal:id=>planEdit('goal',id),debt:id=>planEdit('debt',id),recurring:id=>planEdit('recurring',id),postRecurring:id=>{let r=db.recurring.find(x=>x.id===id),date=month+'-'+String(r.day).padStart(2,'0');if(date>today())return alert('Chưa đến ngày ghi nhận giao dịch định kỳ');if(db.tx.some(t=>t.recurringId===id&&t.date.startsWith(month)))return alert('Đã ghi nhận tháng này');if(confirm('Ghi nhận '+r.name+'?'))return upsert('tx',{...r,id:uid(),recurringId:id,date,note:r.name})},theme:()=>commit(()=>db.theme=db.theme==='light'?'dark':'light'),csv:()=>{if(!confirm('CSV chứa thông tin tài chính không mã hóa. Tiếp tục?'))return;download('FinLam-'+today()+'.csv','\ufeff'+[['date','type','account','to','amount','category','note','id'],...db.tx.map(t=>[t.date,t.type,account(t.account),t.type==='transfer'?account(t.to):'',t.amount,t.category,t.note,t.id])].map(r=>r.map(csvCell).join(',')).join('\n'),'text/csv;charset=utf-8')},import:()=>pick('.csv',s=>{let rows=parseCSV(s.replace(/^\ufeff/,'')),head=rows.shift();if(head.join(',')!=='date,type,account,to,amount,category,note,id')throw Error('Chỉ hỗ trợ mẫu CSV xuất từ FinLâm');let pending=[];for(let [date,type,a,b,amount,category,note,id] of rows){if(id&&(db.tx.some(t=>t.id===id)||pending.some(t=>t.id===id)))continue;let ac=db.accounts.find(x=>x.name===a),to=db.accounts.find(x=>x.name===b);if(!ac||type==='transfer'&&!to||!/^\d{4}-\d{2}-\d{2}$/.test(date))throw Error('Kiểm tra tên ví và ngày');pending.push({date,type,account:ac.id,to:to?.id||'',amount:+amount,category,note,id:id||uid()})}if(!pending.length)return alert('Không có giao dịch mới.');if(confirm('Nhập '+pending.length+' giao dịch?'))return commit(()=>db.tx.push(...pending))}),paste:()=>dialog('Nhập nhanh từ thông báo','<label>Dán nội dung<textarea name="raw" required rows="6"></textarea></label>',v=>{let m=v.raw.match(/([+-])\s*([\d.,]+)\s*(?:VND|VNĐ|đ|₫)/i),a=db.accounts.find(a=>v.raw.toLowerCase().includes(a.name.toLowerCase()));setTimeout(()=>{if(db)txEdit({}, {type:m?.[1]==='+'?'in':'out',amount:m?Number(m[2].replace(/[.,]/g,'')):'',account:a?.id,note:v.raw.slice(0,500)})},0)})};
 document.addEventListener('click',async e=>{let b=e.target.closest('button[data-act],button[data-page]');if(!b||!db)return;if(b.dataset.page){page=b.dataset.page;render();window.scrollTo(0,0);return}try{await actions[b.dataset.act]?.(b.dataset.id)}catch(e){alert(e.message)}});document.addEventListener('change',e=>{if(e.target.id==='month'&&e.target.value){month=e.target.value;render()}});document.addEventListener('input',e=>{if(e.target.id==='search')filterTx()});
 // Version 2: additive migration; encrypted envelope and storage key unchanged.
-const VERSION='5.3.2';
+const VERSION='5.4.0';
 function migrate(d){for(const k of ['deposits','assets','bills','loans'])if(!Array.isArray(d[k]))d[k]=[];d.preferences={accent:'mint',hide:false,widgets:true,...d.preferences};d.schema=2;return d}
 const oldValidate=validate;validate=function(d){oldValidate(d);for(const k of ['deposits','assets','bills','loans']){if(!Array.isArray(d[k]))throw Error('Thiếu dữ liệu '+k);for(const x of d[k]){if(typeof x.id!=='string'||typeof x.name!=='string')throw Error('Mục không hợp lệ');for(const f of ['principal','amount','rate','actual'])if(x[f]!==undefined&&(!Number.isFinite(x[f])||x[f]<0))throw Error('Giá trị không hợp lệ');}}};
 const dayDiff=(a,b)=>Math.round((Date.parse(b+'T00:00:00Z')-Date.parse(a+'T00:00:00Z'))/86400000);
@@ -152,7 +152,7 @@ const inferType=n=>/tiền mặt/i.test(n)?'cash':/momo|zalopay/i.test(n)||isSho
 const migrate2=migrate;
 migrate=function(d){if(d.schema>3)throw Error('Kho dữ liệu từ phiên bản mới hơn');migrate2(d);for(const a of d.accounts)a.kind=a.kind||inferType(a.name);for(const l of d.loans){l.original=l.original??l.amount;l.payments=Array.isArray(l.payments)?l.payments:[];l.kind=l.kind||'Ngân hàng';l.frequency=l.frequency||'monthly';l.payDay=l.payDay||Number(l.due?.slice(8,10))||1;l.end=l.end||'';}for(const x of d.deposits){x.mode=x.mode||'end';x.paidInterest=x.paidInterest||0;x.interestPayments=Array.isArray(x.interestPayments)?x.interestPayments:[];}d.schema=3;return d};
 const validate2=validate;
-validate=function(d){validate2(d);const days53=new Set();const dateOK=x=>days53.has(x)||typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x&&!!days53.add(x);const int=x=>Number.isSafeInteger(x)&&x>=0;for(let a of d.accounts){let c=a.yieldConfig;if(c&&(!dateOK(c.nextDate)||!Number.isFinite(c.rate)||c.rate<0||c.rate>100||typeof c.enabled!=='boolean'))throw Error('Thiết lập lãi suất không hợp lệ')}
+validate=function(d){validate2(d);const days53=new Set();const dateOK=x=>days53.has(x)||typeof x==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x+'T00:00:00Z').toISOString().slice(0,10)===x&&!!days53.add(x);const int=x=>Number.isSafeInteger(x)&&x>=0;for(let a of d.accounts){let c=a.yieldConfig;if(c&&(!Zalo54.validCalendar(c.exceptions)||!dateOK(c.nextDate)||!Number.isFinite(c.rate)||c.rate<0||c.rate>100||typeof c.enabled!=='boolean'))throw Error('Thiết lập lãi suất không hợp lệ')}
 for(const k of ['accounts','tx','deposits','loans','assets','bills','budgets','goals','debts','recurring']){if(new Set(d[k].map(x=>x.id)).size!==d[k].length)throw Error('Trùng mã '+k)}for(const t of d.tx)if(!dateOK(t.date)||t.type==='transfer'&&t.to===t.account)throw Error('Ngày hoặc ví giao dịch không hợp lệ');for(const a of d.accounts)if(!accountTypes.some(x=>x[0]===a.kind))throw Error('Loại tài khoản không hợp lệ');for(const l of d.loans){if(!int(l.amount)||!int(l.original)||l.amount>l.original||!dateOK(l.due)||!Array.isArray(l.payments)||!l.payments.every(p=>int(p.principal)&&int(p.interest)&&dateOK(p.date)))throw Error('Khoản vay không hợp lệ')}for(const x of d.deposits){if(!int(x.principal)||!int(x.paidInterest)||!dateOK(x.start)||!dateOK(x.end)||x.end<=x.start||!['end','periodic'].includes(x.mode))throw Error('Tiền gửi không hợp lệ')}for(const x of d.goals)if(!int(x.saved)||!int(x.target)||x.target===0)throw Error('Mục tiêu không hợp lệ');for(const x of d.budgets)if(!int(x.limit)||x.limit===0)throw Error('Ngân sách không hợp lệ');};
 const totalBy=(a,f)=>a.reduce((s,x)=>s+f(x),0);
 function financials(d=db){let liquid=0,accountAssets=0,overdraft=0;for(const a of d.accounts){if(isCash(a))continue;let b=balanceFor(d,a);if(b<0)overdraft-=b;else accountAssets+=b;if(['bank','wallet'].includes(a.kind))liquid+=b}let deposits=totalBy(d.deposits.filter(x=>!x.closed),x=>x.principal),other=totalBy(d.assets,x=>x.amount),receivable=totalBy(d.debts.filter(x=>x.kind==='Người khác nợ tôi'),x=>x.amount),payable=totalBy(d.debts.filter(x=>x.kind==='Tôi nợ'),x=>x.amount),loans=totalBy(d.loans,x=>x.amount),assets=accountAssets+deposits+other+receivable-overdraft,debt=payable+loans;return {liquid,accountAssets,overdraft,deposits,other,receivable,payable,loans,assets,debt,net:assets-debt}};
@@ -455,14 +455,230 @@ function setupBankFields(){let f=$('#editor'),sel=f?.elements?.bank,custom=f?.el
     fund.addEventListener('change',syncSource);syncSource()
   }}
 function resolveBank(v){let n=v.bank==='Khác'?String(v.bankCustom||'').trim():v.bank;if(!n)throw Error('Nhập tên ngân hàng');return n}
-// Auto yield uses a user-entered annual rate; it is an estimated local ledger entry, not provider data.
+// ZaloPay. The transaction date is the day the estimated income becomes visible.
+// A date is an ISO civil day. UTC arithmetic keeps month and year boundaries deterministic.
+const Zalo54=(()=>{
+ const shift=(day,n)=>new Date(Date.parse(day+'T00:00:00Z')+86400000*n).toISOString().slice(0,10);
+ const now=()=>new Date(Date.now()+25200000).toISOString().slice(0,10);
+ const week=d=>new Date(d+'T00:00:00Z').getUTCDay();
+ const weekend=d=>[0,6].includes(week(d));
+ const valid=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&d>='1900-01-01'&&d<='9900-12-31'&&Number.isFinite(Date.parse(d))&&shift(d,0)===d;
+ const validCalendar=days=>days===undefined||(Array.isArray(days)&&days.length<=120&&days.every(x=>x&&valid(x.day)&&typeof x.work==='boolean')&&new Set(days.map(x=>x.day)).size===days.length);
+ // Vietnam public calendars, including the announced weekday closures. Saturdays and
+ // Sundays remain non-business days for wallet funding unless the user overrides them.
+ const publicDays={
+   2025:['01-27','04-07','09-01',['05-02']],
+   2026:['02-16','04-26','09-01',['01-02','08-31']],
+   2027:['02-04','04-16','09-03',[]]
+ };
+ // Indicative only: Tet day one and lunar 10/3, Vietnam (UTC+7).
+ // Beyond the published schedule, use 2 days before Tet and 3 from Tet.
+ const lunar={
+   2028:['01-26','04-04'],2029:['02-13','04-23'],2030:['02-02','04-12'],
+   2031:['01-23','04-01'],2032:['02-11','04-19'],2033:['01-31','04-09'],
+   2034:['02-19','04-28'],2035:['02-08','04-17'],2036:['01-28','04-06'],
+   2037:['02-15','04-24'],2038:['02-04','04-13']
+ };
+ const cache=new Map();
+ function calendar(y){
+   if(cache.has(y))return cache.get(y);
+   const m=new Map(),date=mmdd=>y+'-'+mmdd,official=publicDays[y],approx=lunar[y];
+   const add=(mmdd,name)=>m.set(date(mmdd),name);
+   add('01-01','Tết Dương lịch');add('04-30','Ngày Chiến thắng');add('05-01','Quốc tế Lao động');
+   add('09-02','Quốc khánh');add(official?.[2]||'09-01','Quốc khánh');
+   if(y>=2026)add('11-24','Ngày Văn hóa Việt Nam');
+   if(y>=2027)add('07-27','Ngày Tổ quốc tri ân');
+   if(official||approx){
+     const start=official?date(official[0]):shift(date(approx[0]),-2);
+     for(let i=0;i<5;i++)m.set(shift(start,i),'Tết Nguyên đán');
+     add((official||approx)[1],'Giỗ Tổ Hùng Vương')
+   }
+   // Reserve every statutory date before allocating substitutes, including consecutive holidays.
+   for(const [d,title] of [...m].sort(([a],[b])=>a.localeCompare(b))){
+     if(!weekend(d))continue;
+     let x=shift(d,1);while(weekend(x)||m.has(x))x=shift(x,1);
+     m.set(x,'Nghỉ bù · '+title)
+   }
+   for(const md of official?.[3]||[])add(md,'Nghỉ hoán đổi');
+   cache.set(y,m);return m
+ }
+ function reason(d,c){
+   const adjusted=c?.exceptions?.find(x=>x.day===d);
+   if(adjusted)return adjusted.work?'':'Ngày nghỉ đã chỉnh';
+   return calendar(+d.slice(0,4)).get(d)||(weekend(d)?'Cuối tuần':'')
+ }
+ function schedule(d,c){
+   if(!valid(d))throw Error('Kiểm tra ngày nạp ZaloPay');
+   let start=shift(d,1);
+   while(reason(start,c))start=shift(start,1);
+   return {start,credit:shift(start,1)}
+ }
+ const estimate=(base,rate)=>Math.round(Math.max(0,base)*rate/36500);
+ // Pending top-ups since the last working day all enter the earning balance together.
+ // Rebuild that short window on every run, including after an offline edit or a merge.
+ // This avoids a separate mutable pending ledger. Opening balances are already active.
+ function project(d,a,from,through){
+   const c=a.yieldConfig||yieldConfig(a);
+   if(!valid(from)||!valid(through)||from>through||dayDiff(from,through)>3660)throw Error('Kiểm tra mốc tính lãi ZaloPay');
+   let floor=from;
+   while(reason(floor,c))floor=shift(floor,-1);
+   let total=a.opening,pending=0,base=0;
+   const events=new Map(),posted=new Set(),credits=[];
+   for(const t of d.tx){
+     if(t.date>through)continue;
+     const incoming=t.to===a.id&&t.type==='transfer';
+     if(t.account!==a.id&&!incoming)continue;
+     const amount=(incoming||t.type==='in'||t.type==='adjustIn')?t.amount:-t.amount;
+     if(t.date<floor){total+=amount;continue}
+     const reinvest=t.type==='in'&&(t.yieldAuto||t.id==='yield:'+a.id+':'+t.date||t.category==='Lãi ZaloPay');
+     if(reinvest)posted.add(t.date);
+     if(!events.has(t.date))events.set(t.date,[]);
+     events.get(t.date).push({id:t.id,time:reinvest?'':t.time||'00:00',amount,reinvest})
+   }
+   for(let day=floor;day<=through;day=shift(day,1)){
+     if(!reason(day,c))pending=0;
+     const list=events.get(day);
+     if(list)for(const item of list.sort((a,b)=>a.time<b.time?-1:a.time>b.time?1:a.id<b.id?-1:1)){
+       const before=Math.max(0,total);
+       total+=item.amount;
+       // Withdrawals consume waiting funds first. A top-up covering a negative
+       // balance only queues the positive remainder. Daily interest compounds immediately.
+       if(!item.reinvest)pending=Math.max(0,pending+Math.max(0,total)-before)
+     }
+     base=Math.max(0,total-pending);
+     if(day<from||day===through)continue;
+     const date=shift(day,1),amount=estimate(base,c.rate);
+     if(amount>0&&!posted.has(date)){
+       credits.push({id:'yield:'+a.id+':'+date,type:'in',amount,account:a.id,date,time:'00:00',
+         category:'Lãi tiết kiệm',note:'Lãi sinh lời ZaloPay (ước tính)',yieldAuto:true,yieldDay:day});
+       total+=amount
+     }
+   }
+   return {credits,base,pending,daily:estimate(base,c.rate)}
+ }
+ return {now,shift,week,valid,validCalendar,reason,schedule,project,confirmed:d=>!!publicDays[+d.slice(0,4)]}
+})();
 const isZalo=a=>!!a.yieldConfig||norm(a.name).replace(/[^a-z]/g,'')==='zalopay';
-function yieldConfig(a){return a.yieldConfig||{enabled:isZalo(a),rate:4.5,nextDate:today(),sample:true}}
-function accrueYield(d,asOf=today()){let count=0;for(let a of d.accounts){let c=a.yieldConfig;if(!c?.enabled||!(c.rate>0)||!c.nextDate||c.nextDate>=asOf)continue;if(!Number.isFinite(dayDiff(c.nextDate,asOf))||dayDiff(c.nextDate,asOf)>3660)throw Error('Kiểm tra mốc tính lãi ZaloPay');let start=c.nextDate;for(let date=start;date<asOf;date=dateShift(1,date)){let id='yield:'+a.id+':'+date;if(d.tx.some(t=>t.id===id))continue;let base=Math.max(0,balanceFor(d,a,date)),amount=Math.round(base*c.rate/36500);if(amount>0){d.tx.push({id,type:'in',amount,account:a.id,date,time:'23:59',category:'Lãi tiết kiệm',note:'Lãi sinh lời ZaloPay (ước tính)',yieldAuto:true});count++}}c.nextDate=asOf}return count}
+function yieldConfig(a){return a.yieldConfig||{enabled:isZalo(a),rate:4.5,nextDate:Zalo54.now(),sample:true}}
+function accrueYield(d,asOf=Zalo54.now()){
+ let count=0;
+ for(const a of d.accounts){
+   const c=a.yieldConfig;
+   if(!c?.enabled||!(c.rate>0)||!c.nextDate||c.nextDate>=asOf)continue;
+   // Old nextDate is the first unprocessed earning day. Keep all previous postings intact.
+   const {credits}=Zalo54.project(d,a,c.nextDate,asOf);
+   for(const t of credits)d.tx.push(t);
+   count+=credits.length;c.nextDate=asOf
+ }
+ return count
+}
 let yieldRunning=false;
-async function refreshYield(){if(!db||busy||yieldRunning||document.hidden)return;let date=today();if(!db.accounts.some(a=>{let c=a.yieldConfig;return c?.enabled&&c.rate>0&&c.nextDate<date}))return;yieldRunning=true;try{let n=0;await commit(()=>{n=accrueYield(db,date)});if(n&&db)showToast('Đã ghi '+n+' khoản lãi dự kiến')}catch(e){if(db)showToast('Chưa cập nhật lãi: '+e.message)}finally{yieldRunning=false}}
-actions.yieldSettings=id=>{let a=db.accounts.find(x=>x.id===id);if(!a)return;let c=yieldConfig(a);dialog('Sinh lời ZaloPay',select('Trạng thái','enabled',opt([['yes','Tự ghi lãi ước tính'],['no','Tắt']],c.enabled?'yes':'no'))+field('Lãi suất năm (%)','rate',c.rate??0,'number','min="0" max="100" step="0.01"')+(c.sample?'<p class="rate-info">Mức mẫu 4,5%/năm. Kiểm tra tỷ suất trong ZaloPay rồi nhập mức của bạn.</p>':'')+'<p class="muted">Lãi ước tính = số dư dương cuối ngày × % năm ÷ 36.500, làm tròn đến đồng. App ghi bù từ ngày thiết lập khi bạn mở lại. Không đồng bộ ZaloPay. Dùng Đối soát nếu lãi thực tế khác.</p>',async v=>{let r=+v.rate;if(!Number.isFinite(r)||r<0||r>100||v.enabled==='yes'&&r===0)throw Error('Nhập lãi suất đang áp dụng hoặc chọn tắt');await commit(()=>{accrueYield(db,today());db.accounts.find(x=>x.id===id).yieldConfig={enabled:v.enabled==='yes',rate:r,nextDate:today()}})})};
-function yieldPanel(){let a=db.accounts.find(isZalo);if(!a)return '';let c=yieldConfig(a),est=Math.round(Math.max(0,balance(a))*c.rate/36500);return '<section class="card yield-card"><div class="row"><div><h3>Sinh lời ZaloPay</h3><small>'+(!c.enabled?'Đã tắt':!c.rate?'Chưa đặt lãi suất':c.rate.toLocaleString('vi-VN')+'%/năm · '+(c.sample?'mức mẫu':'tạm tính'))+'</small></div>'+btn('yieldSettings','Thiết lập',a.id)+'</div>'+(c.enabled&&c.rate?'<div class="row"><small>Ước tính hôm nay</small><strong class="pos">'+money(est)+'</strong></div>':'<p class="muted">Bật tự ghi và nhập lãi suất để tính lãi hằng ngày.</p>')+'</section>'}
+async function refreshYield(){
+ if(!db||busy||yieldRunning||document.hidden)return;
+ const date=Zalo54.now();
+ if(!db.accounts.some(a=>{const c=a.yieldConfig;return c?.enabled&&c.rate>0&&c.nextDate<date}))return;
+ yieldRunning=true;
+ try{
+   let n=0;await commit(()=>{n=accrueYield(db,date)});
+   if(n&&db)showToast('Đã ghi '+n+' khoản lãi ZaloPay ước tính.')
+ }catch(e){if(db)showToast('Chưa cập nhật lãi ZaloPay. '+e.message)}
+ finally{yieldRunning=false}
+}
+function zDates54(day,c){
+ if(!Zalo54.valid(day))return '<small>Chọn ngày nạp hợp lệ để xem lịch.</small>';
+ const {start,credit}=Zalo54.schedule(day,c);
+ const stamp=d=>['CN','T2','T3','T4','T5','T6','T7'][Zalo54.week(d)]+' · '+dateVN(d).slice(0,5);
+ const breaks=new Set();
+ for(let d=day;d<start;d=Zalo54.shift(d,1)){
+   const why=Zalo54.reason(d,c);
+   if(why&&why!=='Cuối tuần')breaks.add(why)
+ }
+ const holiday=[...breaks].join(', ');
+ const provisional=!Zalo54.confirmed(day)||!Zalo54.confirmed(start);
+ return '<div class="ztrack54">'+[[day,'Nạp tiền'],[start,'Tính lãi'],[credit,'Nhận lãi']].map(([d,title])=>
+   '<div><i aria-hidden="true"></i><small>'+title+'</small><time datetime="'+d+'" aria-label="'+title+' '+dateVN(d)+'">'+stamp(d)+'</time></div>').join('')+'</div>'+
+   (holiday?'<small class="znotice54">'+esc(holiday)+'</small>':'')+
+   (provisional?'<small class="znotice54">Lịch tạm tính. Kiểm tra ngày nghỉ trong Thiết lập.</small>':'')
+}
+function yieldPanel(){
+ const day=Zalo54.now();
+ return db.accounts.filter(isZalo).map(a=>{
+   const c=yieldConfig(a),on=c.enabled&&c.rate>0;
+   const {base,pending,daily}=on?Zalo54.project(db,a,day,day):{};
+   const {start,credit}=Zalo54.schedule(day,c);
+   const header=on?c.rate.toLocaleString('vi-VN')+'%/năm'+(c.sample?' · Mức mẫu':' · Ước tính'):'Đã tắt';
+   return `<section class="card yield-card z54" data-wallet="${esc(a.id)}">
+     <div class="zhead54"><span aria-hidden="true">${glyph('<path d="M3 18 9 12l4 4L21 6m-7 0h7v7"/>')}</span>
+      <div><h3>Sinh lời ZaloPay</h3><small>${esc(header)}</small></div>${btn('yieldSettings','Thiết lập',a.id)}</div>
+     ${on?`<div class="zbase54">
+      <div><small>Đang sinh lời</small><b>${budgetMoney(base)}</b></div>
+      <div><small>Đang chờ</small><b>${budgetMoney(pending)}</b></div>
+     </div>
+     <div class="zpay54"><span>Lãi dự kiến ngày ${dateVN(Zalo54.shift(day,1)).slice(0,5)}</span><b>${daily&&!db.preferences.hide?'+':''}${budgetMoney(daily)}</b></div>
+     ${pending&&!db.preferences.hide?`<p class="zpending54">Khoản đang chờ bắt đầu tính lãi ngày ${dateVN(start)}, dự kiến nhận lần đầu ngày ${dateVN(credit)}.</p>`:''}
+     <details class="ztry54" ${pending&&!db.preferences.hide?'open':''}><summary>Xem lịch theo ngày nạp</summary>
+       <label>Ngày nạp<input type="date" value="${day}" min="2025-01-01" max="2038-12-31" class="zdate54"></label>
+       <div class="zresult54" aria-live="polite">${zDates54(day,c)}</div>
+       <small>Lịch tham khảo theo giờ Việt Nam. Chọn ngày ở đây chỉ để xem thử.</small>
+     </details>`:'<p>Bật tự ghi để theo dõi lãi ước tính mỗi ngày.</p>'}
+   </section>`
+ }).join('')
+}
+document.addEventListener('input',e=>{
+ if(!db||!e.target.classList?.contains?.('zdate54'))return;
+ const card=e.target.closest('.z54'),a=db.accounts.find(x=>x.id===card.dataset.wallet);
+ if(a)card.querySelector('.zresult54').innerHTML=zDates54(e.target.value,yieldConfig(a))
+});
+actions.yieldSettings=id=>{
+ const a=db.accounts.find(x=>x.id===id);if(!a)return;
+ const c=yieldConfig(a),day=Zalo54.now(),changes=new Map((c.exceptions||[]).map(x=>[x.day,x.work]));
+ dialog('Sinh lời ZaloPay',select('Trạng thái','enabled',opt([['yes','Tự ghi lãi ước tính'],['no','Tắt']],c.enabled?'yes':'no'))+
+   field('Lãi suất năm (%)','rate',c.rate??0,'number','min="0" max="100" step="0.01" inputmode="decimal"')+
+   (c.sample?'<p class="rate-info">4,5% là mức mẫu. Hãy nhập mức đang áp dụng trong ZaloPay.</p>':'')+
+   `<p class="zguide54">Tiền mới nạp bắt đầu tính lãi vào ngày làm việc kế tiếp. Lãi được ghi vào ngày lịch tiếp theo, kể cả cuối tuần. Phần đã đủ điều kiện tiếp tục sinh lời mỗi ngày.</p>
+   <details class="advanced50 zedit54"><summary>Điều chỉnh lịch nghỉ</summary>
+    <p>Mặc định nghỉ thứ Bảy, Chủ nhật và lịch nghỉ Việt Nam. Nếu ZaloPay có lịch riêng, chọn ngày và chỉnh bên dưới. Nhấn Lưu để áp dụng.</p>
+    <label>Ngày cần chỉnh<input id="zEditDay54" type="date" value="${day}" min="2025-01-01" max="2099-12-31"></label>
+    <label>Loại ngày<select id="zWork54"><option value="auto">Theo lịch Việt Nam</option><option value="off">Nghỉ</option><option value="work">Làm việc</option></select></label>
+    <small id="zReason54"></small><div id="zExceptions54"></div>
+    <p>Lịch 2025–2027 theo thông báo đã công bố. Từ 2028 dùng lịch dự tính, cần kiểm tra lại hằng năm. Lãi đã ghi không tự thay đổi.</p>
+   </details>
+   <details class="advanced50 zedit54"><summary>Cách ước tính lãi</summary>
+    <p>Lãi ngày = số dư đủ điều kiện cuối ngày × lãi suất năm (%) ÷ 36.500, làm tròn đến đồng. Số dư ban đầu và tiền lãi đã ghi được coi là đang sinh lời.</p>
+    <p>Khoản thu, điều chỉnh tăng và chuyển vào ví được coi là nạp mới. Khi chi, ứng dụng trừ tiền đang chờ trước. Hãy đối soát nếu số thực nhận khác.</p>
+    <p>Fin Lâm tính từ sổ của bạn, không kết nối trực tiếp ZaloPay.</p>
+   </details>`,async v=>{
+   const rate=+v.rate;
+   if(!Number.isFinite(rate)||rate<0||rate>100||v.enabled==='yes'&&rate===0)throw Error('Nhập lãi suất đang áp dụng hoặc chọn tắt');
+   const exceptions=Array.from(changes,([day,work])=>({day,work})).sort((a,b)=>a.day.localeCompare(b.day));
+   if(!Zalo54.validCalendar(exceptions))throw Error('Chọn tối đa 120 ngày điều chỉnh hợp lệ.');
+   const now=Zalo54.now();
+   await commit(()=>{
+     const current=db.accounts.find(x=>x.id===id);
+     if(!current)throw Error('Ví đã thay đổi, hãy mở lại thiết lập.');
+     accrueYield(db,now);
+     current.yieldConfig={enabled:v.enabled==='yes',rate,nextDate:now,...(exceptions.length?{exceptions}:{})}
+   });if(db)showToast('Đã lưu thiết lập sinh lời ZaloPay.')
+ });
+ const input=$('#zEditDay54'),choice=$('#zWork54'),list=$('#zExceptions54');
+ if(!input||!choice||!list)return;
+ function paint(){
+   const date=input.value;
+   choice.disabled=!Zalo54.valid(date);
+   choice.value=changes.has(date)?changes.get(date)?'work':'off':'auto';
+   $('#zReason54').textContent=choice.disabled?'Chọn ngày để chỉnh.':'Mặc định · '+(Zalo54.reason(date)||'Ngày làm việc');
+   list.innerHTML=[...changes].sort(([d],[e])=>d.localeCompare(e)).map(([d,work])=>
+     '<div><span>'+dateVN(d)+' · '+(work?'Làm việc':'Nghỉ')+'</span><button type="button" data-restore-day="'+d+'">Hoàn nguyên</button></div>').join('')
+ }
+ input.oninput=paint;
+ choice.onchange=()=>{
+   if(!Zalo54.valid(input.value))return;
+   if(choice.value==='auto')changes.delete(input.value);else changes.set(input.value,choice.value==='work');
+   paint()
+ };
+ list.onclick=e=>{const d=e.target.closest('button')?.dataset.restoreDay;if(d){changes.delete(d);paint();choice.dispatchEvent(new Event('input',{bubbles:true}))}};
+ paint()
+};
 if(typeof setInterval==='function')setInterval(()=>{if(!window.Fin43&&db&&!$('#modal').open)refreshYield()},60000);
 document.addEventListener('visibilitychange',()=>{if(!window.Fin43&&!document.hidden&&db)refreshYield()});
 const migrate32=migrate;migrate=function(d){migrate32(d);for(let a of d.accounts)if(isZalo(a)&&!a.yieldConfig)a.yieldConfig=yieldConfig(a);if(!d.accounts.some(isCash))d.accounts.push({id:uid(),name:'Tiền mặt',opening:0,kind:'cash'});includeShopeePay(d);return d};
@@ -643,7 +859,7 @@ function linkIssues(d){
   return issues
 }
 
-// Fin Lâm 5.3.2. All limits refer to a calendar month in the transaction's local date.
+// Fin Lâm 5.4.0. All limits refer to a calendar month in the transaction's local date.
 const WHOLE_MONTH='__all__';
 function isShopee(name){
   return /^(?:vi)?(?:shopeepay|spp|spay|sppay)$/.test(norm(name).replace(/[\s._-]+/g,''))
@@ -868,9 +1084,9 @@ function profitHistory(rows,limit){
   const names=new Map(db.deposits.map(x=>[x.id,x.name]));
   return rows.slice(0,limit).map(({t,source,estimate})=>{
     const editable=!estimate&&!t.depositId&&!t.loanId&&!t.billId;
-    const label=estimate?'ZaloPay · Ước tính':names.get(t.depositId)||(editable&&t.note)||earningNames[source];
+    const label=estimate?(Zalo54.valid(t.yieldDay)?'ZaloPay · Lãi ngày '+shortVN(t.yieldDay):'ZaloPay · Ước tính'):names.get(t.depositId)||(editable&&t.note)||earningNames[source];
     const edit=editable?`<button type="button" class="edit-earning" data-act="editTx" data-id="${esc(t.id)}" aria-label="Sửa khoản lãi nhập tay">Sửa</button>`:'';
-    return `<div class="earning-record"><i class="src-${source}"></i><span>${esc(label)}<small>${esc(shortVN(t.date))}${estimate?'':' · '+esc(account(t.account))}</small></span><b>+${money(t.amount)}${edit}</b></div>`
+    return `<div class="earning-record"><i class="src-${source}"></i><span>${esc(label)}<small>${esc(shortVN(t.date))}${estimate?(t.yieldDay?' · Dự kiến nhận':''):' · '+esc(account(t.account))}</small></span><b>+${money(t.amount)}${edit}</b></div>`
   }).join('')
 }
 actions.earnings=(initial='')=>{
@@ -961,7 +1177,7 @@ function screenMotion(){
 }
 
 window.addEventListener('DOMContentLoaded',()=>{
- if(!window.FinUI?.build532||!window.FinCloud?.build531||typeof FinLedger==='undefined'||!FinLedger.unexplained||typeof FinStore==='undefined'||!FinStore.build50||typeof FinSafe==='undefined'||!FinSafe.connection||!FinSafe.measure||
+ if(!window.FinUI?.build54||!window.FinCloud?.build531||typeof FinLedger==='undefined'||!FinLedger.unexplained||typeof FinStore==='undefined'||!FinStore.build50||typeof FinSafe==='undefined'||!FinSafe.connection||!FinSafe.measure||
     typeof FinCodec==='undefined'||!window.Fin43?.build53||!window.FinCloud?.storage44){
     document.body.classList.remove('preparing50');$('#notice').textContent='Bộ tệp cập nhật chưa đủ. Hãy kiểm tra 20 tệp trên GitHub rồi mở lại. Không xóa dữ liệu trang web.';
     return

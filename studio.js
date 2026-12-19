@@ -1,4 +1,4 @@
-/* Fin Lâm 5.3.2 · UI only. No remote assets, tracking or financial persistence. */
+/* Fin Lâm 5.4.0 · UI only. No remote assets, tracking or financial persistence. */
 'use strict';
 window.FinUI=(()=>{
  const all=(s,n=document)=>Array.from(n.querySelectorAll(s));
@@ -344,7 +344,7 @@ window.FinUI=(()=>{
      const current=active.getBoundingClientRect().left;
      if(lastPage!==page&&navX!=null&&!reduce()){
        const dot=document.createElement('i');dot.className='track51';active.prepend(dot);
-       dot.animate([{transform:'translateX('+(navX-current)+'px)'},{transform:'translateX(0)'}],{duration:390,easing:'cubic-bezier(.2,.94,.22,1.12)'})
+       dot.animate([{transform:'translateX('+(navX-current)+'px)'},{transform:'translateX(0)'}],{duration:345,easing:'cubic-bezier(.21,.9,.28,1.08)'})
      }
      navX=current
    }else if(!active)navX=null;
@@ -356,7 +356,7 @@ window.FinUI=(()=>{
    all('#view h2').filter(x=>x.textContent==='Cài đặt'&&!x.classList.contains('page-title')).forEach(x=>x.remove());
    if(lastPage!==page){
      previous.clear();
-     if(!reduce()&&lastPage)Array.from(v.children).slice(0,7).forEach((el,i)=>el.animate([{opacity:.2,transform:'translateY(13px) scale(.987)'},{opacity:1,transform:'none'}],{duration:300,delay:i*14,fill:'backwards',easing:'cubic-bezier(.19,.8,.23,1.03)'}));
+     if(!reduce()&&lastPage)Array.from(v.children).slice(0,7).forEach((el,i)=>el.animate([{opacity:.2,transform:'translateY(13px) scale(.987)'},{opacity:1,transform:'none'}],{duration:310,delay:i*12,fill:'backwards',easing:'cubic-bezier(.19,.8,.23,1.03)'}));
    }
    lastPage=page;animate();
    syncTheme53()
@@ -437,7 +437,7 @@ window.FinUI=(()=>{
    const raw=dx-(g.was?128:0),ready=g.was?dx<30:raw<=-32;
 
    if(ready!==!!g.ready){if(ready&&!g.was)vibrate();g.ready=ready;g.entry.classList.toggle('armed51',ready)}
-   const pull=x=>16*(1-Math.exp(-x/52));
+   const pull=x=>14*(1-Math.exp(-x/48));
    g.front.style.transform='translateX('+(raw< -128?-128-pull(-128-raw):raw>0?pull(raw):raw)+'px)'
  });
  document.addEventListener('pointerup',e=>{
@@ -515,7 +515,7 @@ window.FinUI=(()=>{
    const a=row.animate([{height:pixels,opacity:1,transform:'none'},
      {height:pixels,opacity:0,transform:'translateX(-16px)',offset:.38},
      {height:'0px',opacity:0,transform:'translateX(-16px)'}],
-     {duration:296,easing:'cubic-bezier(.21,.62,.28,1)',fill:'forwards'});
+     {duration:304,easing:'cubic-bezier(.21,.62,.28,1)',fill:'forwards'});
    await a.finished.catch(()=>{})
  }
  function pulse51(){
@@ -562,7 +562,7 @@ window.FinUI=(()=>{
        if(!e.isPrimary||e.button!==0)return;
        if(busy||drag)return;
        try{h.setPointerCapture(e.pointerId)}catch{}
-       drag={start:e.timeStamp,y:e.clientY,id:e.pointerId,points:[[e.timeStamp,e.clientY]],distance:Math.min(144,box.offsetHeight*.32)};
+       drag={start:e.timeStamp,y:e.clientY,id:e.pointerId,points:[[e.timeStamp,e.clientY]],distance:Math.min(136,box.offsetHeight*.31)};
        box.classList.add('moving51')
      };
      h.onpointermove=e=>{
@@ -571,7 +571,7 @@ window.FinUI=(()=>{
        drag.points.push([e.timeStamp,e.clientY]);
        while(drag.points.length>2&&e.timeStamp-drag.points[0][0]>95)drag.points.shift();
        box.classList.toggle('armed53',dy>drag.distance);
-       const delta=dy>0?dy*.84+12*(1-Math.exp(-dy/90)):-20*(1-Math.exp(dy/72));
+       const delta=dy>0?dy*.82+14*(1-Math.exp(-dy/84)):-20*(1-Math.exp(dy/72));
        box.style.transform='translate3d(0,'+delta+'px,0)'
      };
      h.onpointercancel=settle;
@@ -583,7 +583,7 @@ window.FinUI=(()=>{
        const elapsed=last-drag.start,dt=last-start;
        const recent=dt>0?(lastY-y)/dt:0;
        const quick=elapsed>0&&elapsed<=170?dy/elapsed:0;
-       const flick=e.pointerType==='touch'&&dy>40&&e.timeStamp-last<78&&
+       const flick=e.pointerType==='touch'&&dy>36&&e.timeStamp-last<84&&
          lastY<=e.clientY+2&&recent>0&&Math.max(recent,quick)>.46;
        const close=dy>drag.distance||flick;
        settle();
@@ -606,5 +606,5 @@ window.FinUI=(()=>{
    box.addEventListener('close',()=>{if(!box.open){settle();box.querySelector('.handle51')?.remove();box.classList.remove('full51')}})
  }
 
- return {build532:true,build53:true,pulse51,inserted,swiping:()=>!!gesture?.front,collapse,gate,advance,choose,entered,reset,prepareForm,valid,formError,fieldError,toast,askDelete,rows,afterRender}
+ return {build54:true,build53:true,pulse51,inserted,swiping:()=>!!gesture?.front,collapse,gate,advance,choose,entered,reset,prepareForm,valid,formError,fieldError,toast,askDelete,rows,afterRender}
 })();
