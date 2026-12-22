@@ -125,28 +125,48 @@ window.Fin43=(()=>{
  window.addEventListener('pageshow',clock);
  actions.reconcile=()=>{
    const wallets=db.accounts.filter(tracked);
+   let current,history,p,opened;
    dialog('Đối soát số dư',select('Tài khoản','account',opt(wallets.map(x=>[x.id,x.name])))+
      moneyField('Số dư bạn nhìn thấy tại ngân hàng hoặc ví','actual','',-9000000000000)+
-     '<div id="reconcile43" aria-live="polite"></div><small>Kiểm tra các dòng gần nhất trước khi lưu. Điều chỉnh số dư không tính vào thu chi.</small>',
-     v=>{
-       const a=wallets.find(x=>x.id===v.account),delta=+v.actual-balance(a);
-       if(!delta){showToast('Đã khớp số dư.');return}
-       if(!confirm('Điều chỉnh '+a.name+' từ '+fmt(balance(a))+' thành '+fmt(+v.actual)+'?'))throw Error('Đã hủy thao tác');
-       return upsert('tx',{id:uid(),type:delta>0?'adjustIn':'adjustOut',account:a.id,amount:Math.abs(delta),date:today(),time:new Date().toTimeString().slice(0,5),category:'Khác',note:'Đối soát số dư',reconciled:true}).then(notice=>{if(db&&!notice)showToast('Đã đối soát và cập nhật số dư.')})
+     '<div id="reconcile43" aria-live="polite"></div><small>Điều chỉnh số dư không tính vào thu chi.</small>',
+     async v=>{
+       const a=db.accounts.find(x=>x.id===v.account),actual=Number(v.actual);
+       if(!a||a.id!==current||!Number.isSafeInteger(actual))throw Error('Chọn ví và kiểm tra số dư.');
+       if(opened!==vaultRaw||p&&p.day!==Zalo54.now()){
+         current=null;paint();throw Error('Sổ hoặc ngày vừa thay đổi. Kiểm tra lại số dư mới rồi lưu.')
+       }
+       const before=p?p.total:balance(a),delta=actual-before;
+       if(!delta&&(!p||!p.credits.length)){showToast('Đã khớp số dư.');return}
+       const prompt=delta?'Điều chỉnh '+a.name+' từ '+fmt(before)+' thành '+fmt(actual)+'?':'Số dư đã khớp sau khi cộng lãi. Lưu lãi đến hạn?';
+       if(!confirm(prompt))throw Error('Đã hủy thao tác');
+       const notice=p?await commit(()=>Zalo54.reconcile(db,p,actual)):
+         await upsert('tx',{id:uid(),type:delta>0?'adjustIn':'adjustOut',account:a.id,amount:Math.abs(delta),date:today(),time:new Date().toTimeString().slice(0,5),category:'Khác',note:'Đối soát số dư',reconciled:true});
+       if(db&&!notice)showToast(delta?'Đã đối soát và cập nhật số dư.':'Đã ghi lãi, số dư đã khớp.');
+       return notice
      });
    const form=$('#editor');
-   const paint=()=>{
+   function paint(){
      const a=wallets.find(x=>x.id===form.elements.account.value);
      if(!a)return;
-     const amt=formValues(form,false).actual,b=balance(a),delta=+amt-b;
-     const history=sorted(db.tx.filter(t=>t.account===a.id||t.type==='transfer'&&t.to===a.id));
+     if(current!==a.id){
+       if(current)form.elements.actual.value='';
+       current=a.id;opened=vaultRaw;
+       p=isZalo(a)?Zalo54.preview(db,a):null;
+       history=sorted(db.tx.filter(t=>t.account===a.id||t.type==='transfer'&&t.to===a.id))
+     }
+     const amt=formValues(form,false).actual,b=p?p.total:balance(a),delta=+amt-b;
      const row=t=>{const pos=t.account===a.id?['in','adjustIn'].includes(t.type):true;return `<div class="row item wrap"><small>${dateVN(t.date)} · ${esc(t.note||t.category)}</small><b>${pos?'+':'−'}${fmt(t.amount)}</b></div>`};
-     const similar=history.filter(t=>t.amount===Math.abs(delta)).slice(0,3);
-     $('#reconcile43').innerHTML=`<div class="readout43"><small>Số dư trong sổ</small><strong>${fmt(b)}</strong>${amt!==''?'<p>'+(delta?'Chênh lệch '+(delta>0?'+':'')+fmt(delta):'Đã khớp số dư')+'</p>':''}</div>${amt&&similar.length?'<h3>Khoản trùng mức chênh</h3>'+similar.map(row).join(''):''}<details><summary>Gần đây · ${esc(a.name)}</summary>${history.slice(0,7).map(row).join('')||'<small>Chưa có giao dịch</small>'}</details>`
-   };
+     const similar=amt!==''&&delta?history.filter(t=>t.amount===Math.abs(delta)).slice(0,3):[];
+     let extra='';
+     if(p){
+       const {active,waiting}=Zalo54.breakdown(p,amt===''?b:+amt);
+       if(p.enabled)extra='<div class="amounts541"><div><small>Đang sinh lời</small><b>'+fmt(active)+'</b></div><div><small>Đang chờ</small><b>'+fmt(waiting)+'</b></div></div>';
+       extra+='<small class="hint541">Nhập tổng số dư ZaloPay, gồm cả phần chờ. Nếu vừa nạp hoặc rút, hãy ghi giao dịch đó trước. Đối soát chỉ sửa phần chênh lệch.</small>'
+     }
+     $('#reconcile43').innerHTML=`<div class="readout43"><small>${p?.due?'Sổ sau khi tính lãi đến hạn':'Số dư trong sổ'}</small><strong>${fmt(b)}</strong>${p?.due?'<small>Đã tính thêm '+fmt(p.due)+' lãi ước tính trong bản xem trước.</small>':''}${amt!==''?'<p>'+(delta?'Chênh lệch '+(delta>0?'+':'')+fmt(delta):'Đã khớp số dư')+'</p>':''}${extra}</div>${similar.length?'<h3>Khoản trùng mức chênh</h3>'+similar.map(row).join(''):''}<details><summary>Gần đây · ${esc(a.name)}</summary>${history.slice(0,7).map(row).join('')||'<small>Chưa có giao dịch</small>'}</details>`
+   }
    form.addEventListener('input',paint);form.addEventListener('change',paint);paint()
  };
-
  function forecast(days,now=today(),d=db){
    const end=dateShift(days,now),wallets=new Set(d.accounts.filter(a=>['bank','wallet'].includes(a.kind)).map(a=>a.id));
    const rows=[],add=(date,name,amount)=>{if(date>=now&&date<=end&&amount)rows.push({date,name,amount})};
@@ -240,6 +260,6 @@ window.Fin43=(()=>{
    }
  }
  let measureTimer;
- return {build53:true,storage44:true,accrue,forecast,notifications,validateChange,inspect:FinLedger.inspect,running:()=>running,log:FinSafe.log,
+ return {build541:true,build53:true,storage44:true,accrue,forecast,notifications,validateChange,inspect:FinLedger.inspect,running:()=>running,log:FinSafe.log,
    runDaily,opened(){clock();runDaily();FinSafe.measure()},stored(raw){FinSafe.rotate(raw);clearTimeout(measureTimer);measureTimer=setTimeout(()=>{if(db)FinSafe.measure()},2500)}}
 })();

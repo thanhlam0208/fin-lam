@@ -1,4 +1,4 @@
-/* Fin Lâm 5.4.0 · UI only. No remote assets, tracking or financial persistence. */
+/* Fin Lâm 5.4.1 · UI only. No remote assets, tracking or financial persistence. */
 'use strict';
 window.FinUI=(()=>{
  const all=(s,n=document)=>Array.from(n.querySelectorAll(s));
@@ -606,5 +606,5 @@ window.FinUI=(()=>{
    box.addEventListener('close',()=>{if(!box.open){settle();box.querySelector('.handle51')?.remove();box.classList.remove('full51')}})
  }
 
- return {build54:true,build53:true,pulse51,inserted,swiping:()=>!!gesture?.front,collapse,gate,advance,choose,entered,reset,prepareForm,valid,formError,fieldError,toast,askDelete,rows,afterRender}
+ return {build541:true,build54:true,build53:true,pulse51,inserted,swiping:()=>!!gesture?.front,collapse,gate,advance,choose,entered,reset,prepareForm,valid,formError,fieldError,toast,askDelete,rows,afterRender}
 })();

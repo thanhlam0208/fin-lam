@@ -316,7 +316,7 @@ body #view section.wallet51.card:not(.hero):not(.flow-tile),body.light #view sec
 @media(prefers-reduced-motion:no-preference){#view .summary52{animation:show52 .18s ease-out}}
 @keyframes show52{from{opacity:.4}to{opacity:1}}
 
-/* Fin Lâm 5.4.0 · surfaces and interaction */
+/* Fin Lâm 5.4.1 · surfaces and interaction */
 :root{
  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:20px;--s6:24px;--s8:32px;--s10:40px;
  --bg:#0b1116;--card:#151f28;--elevated:#1a2833;--modal:#1c2a35;--tile:#21313e;
@@ -626,3 +626,23 @@ body.light #nav{box-shadow:0 -4px 16px rgba(22,40,68,.06)}
 @media(prefers-reduced-motion:reduce){
  #nav button:active,#view .hero .quick-actions button:active>span{transform:none}
 }
+
+/* Balance checks, both in the wallet form and in encrypted sync review. */
+:root{--ease541:cubic-bezier(.2,.9,.3,1)}
+#modal .amounts541{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:12px 0}
+#modal .amounts541>div+div{padding-left:12px;border-left:1px solid var(--line)}
+#modal .amounts541 :is(b,small){display:block;overflow-wrap:anywhere}
+#modal .amounts541 small{font-size:12px;color:var(--muted)}
+#modal .amounts541 b{font-size:15px;font-weight:670;margin-top:4px;letter-spacing:-.025em}
+#modal .hint541,#modal .verify541 small,#modal .detail541{font-size:13px;line-height:1.5;color:var(--muted)}
+#modal .verify541{border:1px solid var(--line);background:var(--card);box-shadow:var(--shadow-low);padding:16px;border-radius:20px;margin:16px 0;overflow-wrap:anywhere}
+#modal .verify541 h3{font-size:19px;margin:0}
+#modal .verify541 summary{cursor:pointer;min-height:44px;padding:12px 0;color:var(--accent);font-size:14px;font-weight:640}
+#modal .verify541 details p{padding:8px 0;margin:0;border-top:1px solid var(--line);font-size:13px}
+#modal .line541{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;font-size:15px;justify-content:space-between;margin:8px 0}
+#modal .verify541 b,#modal .amounts541 b{font-variant-numeric:tabular-nums}
+#modal .verify541 label{margin:16px 0 8px}
+#modal .verify541 input{width:100%;font-size:17px;font-variant-numeric:tabular-nums;min-height:48px;background:var(--tile)}
+#modal .detail541{color:var(--accent);min-height:24px;transition:color .2s var(--ease541)}
+#modal .export541{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:16px}
+#modal .export541 button{width:100%;margin:0;min-height:44px;font-size:13px;padding:8px}

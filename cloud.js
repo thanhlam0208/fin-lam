@@ -1,4 +1,4 @@
-/* Fin Lâm 5.3.1 · optional Firebase channel. No financial data in configuration or Auth. */
+/* Fin Lâm 5.4.1 · optional Firebase channel. No financial data in configuration or Auth. */
 (()=>{
 'use strict';
 const CFG='finlam.cloud.40.config',LINK='finlam.cloud.40.link',PART=720000,MAX_PARTS=8,KEEP=5;
@@ -331,7 +331,7 @@ async function compare(s,b,h,review=false){
   // A missing common ancestor (eviction or relink) makes the union a proposal
   // only. Do not infer deletion or choose a winner by timestamp.
   const unknown=!prior;
-  const policy={unknown,protect:true};
+  const policy={unknown,protect:true,reviewBalances:true};
   const local=clean(actual),remote=clean(master);
   const base=prior?clean(checked(prior)):Object.fromEntries(FinLedger.names.map(n=>[n,[]]));
   return {local,remote,base,master,policy,...FinLedger.merge(base,local,remote,[],policy)}
@@ -346,6 +346,7 @@ async function markCurrent(s,b,h,master){
 }
 async function combine(s,b,h,model,manual=false){
   const {data,local,remote,master,policy}=model;
+  if(model.reviews?.length&&!(manual&&model.reviewed541))fail('FL_BALANCE');
   if(!manual&&(policy.unknown||model.conflicts.length))fail('FL_CONFLICT');
   try{checked(data)}catch{fail('FL_REVIEW')}
   const before=financials(local),after=financials(data);
@@ -368,6 +369,18 @@ function describe(list){
   const num=x.amount??x.principal??x.opening??x.limit??x.saved;
   const type=kinds52[list[0][0].split('/')[0]]||'';
   const amt=n=>db.preferences.hide?'•••• ₫':money(n);
+  if(x.yieldAuto||x.category==='Lãi ZaloPay'){
+    const sums=list.map(([,t])=>t).sort((a,b)=>a.date.localeCompare(b.date));
+    const first=sums[0],last=sums[sums.length-1];
+    const day=t=>dateVN(t.yieldDay||t.date);
+    return esc([account(x.account),x.yieldAuto?'Lãi ước tính':'Lãi nhập tay',
+      sums.length>1?sums.length+' khoản, '+day(first)+' – '+day(last):'Ngày '+day(x),
+      amt(sums.reduce((n,t)=>n+t.amount,0))].join(' · '))
+  }
+  if(x.yieldConfig){
+    const c=x.yieldConfig;
+    return esc([type,x.name,'Ban đầu '+amt(x.opening),c.enabled?c.rate+'%/năm':'Đã tắt lãi','Mốc '+dateVN(c.nextDate),...(c.exceptions||[]).map(e=>dateVN(e.day)+(e.work?' làm việc':' nghỉ'))].join(' · '))
+  }
   if(type==='Mục tiêu')return esc([type,x.name,'Đã góp '+amt(x.saved),'Mục tiêu '+amt(x.target)].join(' · '));
   const label=({out:'Chi',in:'Thu',transfer:'Chuyển',adjustIn:'Điều chỉnh tăng',adjustOut:'Điều chỉnh giảm'})[x.type]||x.type;
   return esc([type,x.name||x.note||x.category||'Tùy chọn',x.date||x.due||x.end||x.month,label,x.account?account(x.account):'',num!=null?amt(num):''].filter(Boolean).join(' · '))
@@ -380,6 +393,78 @@ function reviewSummary(m){
   return '<p>Toàn bộ sổ · Máy có '+count(m.local)+' mục, Cloud có '+count(m.remote)+' mục.</p>'+
     summary('Chỉ trên máy',a)+summary('Chỉ trên Cloud',b)
 }
+// Resolve only the affected wallet after other record choices have been applied.
+// Retain the original transactions and add just the difference the user verifies.
+// The encrypted local book and the remote head are both rechecked before install.
+function walletReview(s,b,h,m,exports,bind){
+  const proposed=structuredClone(m.data);
+  try{checked(proposed)}catch{fail('FL_LINKED')}
+  const day=Zalo54.now();
+  const list=m.reviews.map(({id,opening,changes})=>{
+    const find=d=>d.accounts.find(a=>a.id===id);
+    const a=find(proposed);
+    if(!a||isCash(a))fail('FL_LINKED');
+    const p=Zalo54.preview(proposed,a,day);
+    return {a,p,opening,changes,local:balanceFor(m.local,find(m.local)),remote:balanceFor(m.remote,find(m.remote))}
+  });
+  const fmt=n=>db.preferences.hide?'•••• ₫':money(n);
+  const difference=(t,id)=>{
+    if(!t)return 'Không có';
+    const value=(t.to===id&&t.type==='transfer'||['in','adjustIn'].includes(t.type)?1:-1)*t.amount;
+    const label=t.reconciled?'Đối soát':t.yieldAuto?'Lãi ước tính':t.note||t.category||'Giao dịch';
+    return esc(dateVN(t.date)+' '+(t.time||'')+' · '+label+' · '+(value>0&&!db.preferences.hide?'+':'')+fmt(value))
+  };
+  const block=({a,p,opening,changes,local,remote},i)=>`<section class="verify541">
+    <h3>${esc(a.name)}</h3>
+    <div class="amounts541"><div><small>Trên máy</small><b>${fmt(local)}</b></div><div><small>Trên Cloud</small><b>${fmt(remote)}</b></div></div>
+    <details><summary>Thay đổi cần xem · ${changes.length+Number(opening)}</summary>
+     ${opening?'<p>Số dư ban đầu của ví đã thay đổi.</p>':''}
+     ${changes.slice(0,40).map(({left,right})=>'<p>Máy · '+difference(left,a.id)+'<br>Cloud · '+difference(right,a.id)+'</p>').join('')}
+     ${changes.length>40?'<small>Chỉ hiện 40 dòng đầu. Xuất cả hai bản để xem thêm.</small>':''}
+    </details>
+    <div class="line541"><span>Sau khi gộp</span><b>${fmt(p.total)}</b></div>
+    ${p.due?'<small>Gồm '+fmt(p.due)+' lãi ước tính đến hạn.</small>':''}
+    ${moneyField('Tổng số dư thực tế trong '+a.name,'actual541_'+i,'',-9000000000000)}
+    <div role="status" id="delta541_${i}" class="detail541"></div></section>`;
+  const onlyZalo=list.every(item=>isZalo(item.a));
+  const intro=!onlyZalo?'<p>Chuyển tiền liên quan đến ZaloPay ảnh hưởng đến khoản đối soát. Hãy kiểm tra từng tài khoản và nhập số dư hiện tại của tài khoản đó.</p>':'<p>Đối soát và biến động khác cùng ảnh hưởng đến ví. Hãy kiểm tra giao dịch rồi nhập tổng số dư hiện tại trong ZaloPay, gồm cả tiền đang chờ.</p>';
+  const drops=FinLedger.missing(m.local,proposed).length+FinLedger.missing(m.remote,proposed).length;
+  sheet(onlyZalo?'Đối chiếu ZaloPay':'Đối chiếu số dư',intro+list.map(block).join('')+
+    '<small>Fin Lâm giữ các bút toán đã chọn. Chỉ phần chênh lệch được ghi thành điều chỉnh riêng, không tính vào thu chi. Đóng để giữ nguyên cả hai bản.</small>'+
+    '<div class="export541">'+exports+'</div>',
+    'Xác nhận số dư và hợp nhất',async()=>{
+      guard(s);onlineOnly();
+      if(day!==Zalo54.now())fail('FL_DAY');
+      let values;
+      try{values=formValues(form)}catch{fail('FL_AMOUNT')}
+      const data=structuredClone(proposed),lines=[];
+      for(const [i,{a,p}] of list.entries()){
+        const actual=Number(values['actual541_'+i]);
+        if(!Number.isSafeInteger(actual)||Math.abs(actual)>9000000000000)fail('FL_AMOUNT');
+        const delta=Zalo54.reconcile(data,p,actual,'sync');
+        lines.push(a.name+' · '+fmt(p.total)+' → '+fmt(actual)+(delta?' (điều chỉnh '+fmt(delta)+')':' (đã khớp)'))
+      }
+      try{checked(data)}catch{fail('FL_LINKED')}
+      if(!confirm(lines.join('\n')+'\n'+(drops?'Theo lựa chọn của bạn, có '+drops+' mục bị loại. ':'')+'Tạo dự phòng trên máy, lưu và đồng bộ?'))return;
+      guard(s);if(day!==Zalo54.now())fail('FL_DAY');
+      await combine(s,b,h,{...m,data,reviewed541:true},true)
+    });
+  const form=$('#modal .cloud-form');
+  setupInputs(form);bind();
+  function paint(){
+    const values=formValues(form,false);
+    list.forEach(({p},i)=>{
+      const el=$('#delta541_'+i),value=values['actual541_'+i];
+      if(!el)return;
+      if(value===''||Math.abs(+value)>9000000000000){el.textContent='Nhập số tiền để xem phần cần chỉnh.';return}
+      const delta=+value-p.total;
+      const {active,waiting}=Zalo54.breakdown(p,+value);
+      el.textContent=(delta?'Điều chỉnh '+(delta>0?'tăng ':'giảm ')+fmt(Math.abs(delta)):'Đã khớp, không thêm điều chỉnh.')+
+        (p.enabled?' · Sinh lời '+fmt(active)+' · Chờ '+fmt(waiting):'')+(+value<0?' · Số dư âm':'')
+    })
+  }
+  form.addEventListener('input',paint);paint()
+}
 async function review(s,b,h){
   let m;
   const exports=button('export','Xuất bản trên máy')+' <button type="button" id="safeRemote">Xuất bản Cloud</button>';
@@ -391,18 +476,20 @@ async function review(s,b,h){
     bind();return
   }
   guard(s);
+  if(m.reviews.length&&!m.conflicts.length&&!m.policy.unknown)return walletReview(s,b,h,m,exports,bind);
   const prefix=m.policy.unknown?'<p class="warn">Thiếu mốc chung. Bản gộp giữ các mục riêng của cả hai bên, có thể gồm cả mục từng xóa. Kiểm tra trước khi lưu.</p>':'<p>Giữ các thay đổi độc lập. Chỉ những mục khác nhau dưới đây cần bạn chọn.</p>';
-  sheet('Đối chiếu thay đổi',prefix+reviewSummary(m)+exports+
-    m.conflicts.map((x,i)=>`<div class="item"><b>${x.both?'Có thể ghi trùng':!x.left||!x.right?'Có mục bị xóa':'Hai bản khác nhau'} · ${i+1}</b>
+  sheet('Đối chiếu thay đổi',prefix+(m.reviews.length?'<p>Bước tiếp theo sẽ kiểm tra số dư của từng ví liên quan.</p>':'')+reviewSummary(m)+exports+
+    m.conflicts.map((x,i)=>`<div class="item"><b>${x.id==='duplicateCheck'?'Hai lần đối soát giống nhau, chọn một':x.id==='yieldPair'?'Lãi trùng kỳ, chỉ chọn một bản':x.id.startsWith('tx/yield:')?'Lãi cùng ngày khác nhau':x.both?'Có thể ghi trùng':!x.left||!x.right?'Có mục bị xóa':'Hai bản khác nhau'} · ${i+1}</b>
       <p>Máy · ${describe(x.left)}<br>Cloud · ${describe(x.right)}</p>
       <small>${!x.left||!x.right?'Chỉ chọn xóa nếu bạn đã chủ động bỏ mục này.':'Hãy kiểm tra cả hai bản trước khi chọn.'}</small>
       <select name="v${i}" required aria-label="Chọn bản ${i+1}"><option value="">Chọn cách xử lý</option><option value="local">${x.left?'Dùng mục trên máy':'Xóa theo máy'}</option><option value="remote">${x.right?'Dùng mục trên Cloud':'Xóa theo Cloud'}</option>${x.both?'<option value="both">Hai giao dịch khác nhau, giữ cả hai</option>':''}</select></div>`).join(''),
-    'Xem lại và hợp nhất',async v=>{
+    m.reviews.length?'Tiếp tục kiểm tra số dư':'Xem lại và hợp nhất',async v=>{
       guard(s);
       const chosen=m.conflicts.map((x,i)=>v['v'+i]);
       if(chosen.some((k,i)=>!['local','remote'].includes(k)&&!(k==='both'&&m.conflicts[i].both)))fail('FL_CANCEL');
       const merged=FinLedger.merge(m.base,m.local,m.remote,chosen,m.policy);
       try{checked(merged.data)}catch{fail('FL_LINKED')}
+      if(merged.reviews.length)return walletReview(s,b,h,{...m,...merged},exports,bind);
       const drops=FinLedger.missing(m.local,merged.data).length+FinLedger.missing(m.remote,merged.data).length;
       if(confirm('Sau hợp nhất có '+merged.data.tx.length+' bút toán. '+(drops?'Có '+drops+' mục bị loại. ':'')+(db.preferences.hide?'':'Tài sản ròng '+money(financials(merged.data).net)+'. ')+'Lưu và đồng bộ?'))
         await combine(s,b,h,{...m,...merged},true)
@@ -450,6 +537,9 @@ async function devices(){
   }
 }
 const messages={
+  FL_BALANCE:'Có thay đổi liên quan đến ZaloPay và số dư đã đối soát. Chọn So sánh hai bản để xác nhận số dư.',
+  FL_AMOUNT:'Nhập số tiền nguyên hợp lệ, tối đa 9.000.000.000.000 ₫.',
+  FL_DAY:'Đã sang ngày mới. Đóng rồi mở lại So sánh hai bản để cập nhật lãi.',
   FL_REVIEW:'Đã tạm dừng để bảo vệ các mục khác nhau. Chọn So sánh hai bản trước khi đồng bộ.',
   FL_LINKED:'Có thay đổi liên quan đến số dư hoặc bản ghi liên kết. Xuất cả hai bản, đối chiếu và sửa dữ liệu trước khi thử lại.',
   FL_SEPARATE:'Không tìm thấy ví chung giữa hai sổ. Đã chặn ghi đè. Hãy xuất hai bản riêng để đối chiếu và kiểm tra lại tài khoản.',
@@ -546,7 +636,12 @@ function handle(e){
   if(c==='FL_BUSY'){set('pending',messages[c]);schedule(3500);return}
   if(!['FL_SECRET','FL_PASS','FL_CODE','FL_CONFIG','FL_OFFLINE'].includes(c))FinSafe.log('cloud',c||e);
   if(c==='FL_PAUSED'){set('paused',messages[c],'paused');return}
-  if((c==='FL_REVIEW'||c==='FL_SEPARATE')&&linked()){set('conflict',messages[c],'conflict');const err=$('#cloudError');if(err)err.textContent=messages[c];return}
+  if(['FL_DAY','FL_AMOUNT'].includes(c)||c==='FL_MOVED'&&$('#modal .verify541')){
+    const el=$('#cloudError');if(el){el.textContent=messages[c];el.scrollIntoView({block:'nearest'})}
+    if(linked())set('conflict',messages[c],'conflict');
+    return
+  }
+  if((c==='FL_REVIEW'||c==='FL_BALANCE'||c==='FL_SEPARATE')&&linked()){set('conflict',messages[c],'conflict');const err=$('#cloudError');if(err)err.textContent=messages[c];return}
   if(c==='FL_CONFLICT'&&!linked()){set('connect','Cloud vừa thay đổi. Kiểm tra kết nối để đối chiếu lại.','unknown');return}
   if(c==='FL_CONFLICT'){set('conflict',messages[c],'conflict');return}
   if(['unavailable','deadline-exceeded','aborted','auth/network-request-failed','FL_MOVED'].includes(c)&&linked()&&mode!=='conflict'&&retry52<5){
@@ -834,7 +929,7 @@ document.addEventListener('click',e=>{
   if(Object.hasOwn(jobs,cmd))task(jobs[cmd])
 });
 window.FinCloud={
-  build531:true,build53:true,build52:true,storage44:true,build50:true,
+  build541:true,build531:true,build53:true,build52:true,storage44:true,build50:true,
   refresh(){if(config&&linked())schedule(50);else showToast("Đã làm mới sổ trên máy")},panel,prepareRekey,active:()=>working,
   warning:()=>config&&linked()?'Máy đang liên kết Firebase. Thay đổi có thể đồng bộ và thay cả bản Cloud. Hãy xuất bản sao trước.':'',
   opened(){

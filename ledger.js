@@ -1,4 +1,4 @@
-/* Fin Lâm 5.2. Pure journal functions. All money is integral VND. */
+/* Fin Lâm 5.4.1. Pure journal functions. All money is integral VND. */
 'use strict';
 const FinLedger=(()=>{
  const names=['accounts','tx','loans','deposits','bills','debts','recurring','budgets','goals','assets'];
@@ -62,6 +62,130 @@ const FinLedger=(()=>{
    return (d.trash52||[]).some(r=>r.kind===n&&r.at>Date.now()-2592000000&&r.item.id===x.id&&same(r.item,x))
  }
  function unexplained(from,to){return missing(from,to).some(([n,x])=>!proves(to,n,x))}
+ // A shared daily posting is already reflected in the balance on the device that
+ // reconciled it. Compare effects per wallet, not merely "modified since base".
+ const zWallet=a=>!!a&&(!!a.yieldConfig||String(a.name||'').toLowerCase().replace(/[^a-z]/g,'')==='zalopay');
+ const auto=t=>!!t&&t.type==='in'&&t.id==='yield:'+t.account+':'+t.date;
+ function dayOfYield(t){
+   if(!auto(t))return '';
+   if(validDate(t.yieldDay))return t.yieldDay;
+   return t.time==='23:59'?t.date:''
+ }
+ // Before 5.4, auto IDs used the earning day. From 5.4, the ID uses the
+ // following payout date. Link overlapping IDs *before* making decisions:
+ // consecutive days form one choice, so a selection cannot shift later indexes.
+ function yieldKey(t){
+   if(t?.type!=='in')return '';
+   let d=dayOfYield(t);
+   if(!d&&t.category==='Lãi ZaloPay'&&validDate(t.date))
+     d=new Date(Date.parse(t.date)-86400000).toISOString().slice(0,10);
+   return d?t.account+'/'+d:''
+ }
+ function overlapsYield(t,tx){
+   const k=yieldKey(t);
+   return k&&tx.some(u=>u.id!==t.id&&(auto(t)||auto(u))&&yieldKey(u)===k)
+ }
+ function yieldChoices(left,right,decide,out){
+   const slots=new Map(),edges=new Map(),taken=new Set();
+   for(const side of [left,right])for(const [id,list] of side){
+     if(!id.startsWith('tx/'))continue;
+     const t=list[0][1],k=yieldKey(t);
+     if(!k)continue;
+     if(!slots.has(k))slots.set(k,[]);
+     slots.get(k).push({side,id,t})
+   }
+   function link(x,y){
+     if(!edges.has(x))edges.set(x,[]);
+     edges.get(x).push(y)
+   }
+   for(const items of slots.values()){
+     // Previously coexisting postings are never rewritten by this upgrade.
+     if(items.length!==2)continue;
+     for(const i of items)for(const j of items){
+       if(i.side!==j.side&&i.id!==j.id&&(auto(i.t)||auto(j.t)))link(i.id,j.id)
+     }
+   }
+   for(const id of edges.keys()){
+     if(taken.has(id))continue;
+     const keys=new Set([id]);
+     for(const k of keys){
+       taken.add(k);
+       for(const j of edges.get(k))keys.add(j)
+     }
+     const rows=map=>[...keys].flatMap(k=>map.get(k)||[]).sort((a,b)=>a[0].localeCompare(b[0]));
+     const selected=decide('yieldPair',rows(left),rows(right));
+     for(const [k,v] of selected)out.set(k,[[k,v]])
+   }
+   return taken
+ }
+ function effect(t,wallet){
+   if(!t)return '';
+   const incoming=t.type==='transfer'&&t.to===wallet;
+   if(t.account!==wallet&&!incoming)return '';
+   return JSON.stringify([t.account,t.to||'',t.type,t.amount,t.date,t.time||'',
+      !!t.reconciled,auto(t)?dayOfYield(t):t.category==='Lãi ZaloPay'])
+ }
+ // Cursor movement is automatic, but a change of rate, activation, opening
+ // balance, exceptions or other user settings is never decided by a timestamp.
+ function cursorMerge(old,left,right){
+   const [o,l,r]=[old,left,right].map(x=>x?.[0]?.[1]);
+   if(!o?.yieldConfig||!l?.yieldConfig||!r?.yieldConfig)return;
+   const bare=a=>({...a,yieldConfig:{...a.yieldConfig,nextDate:''}});
+   if(!same(bare(o),bare(l))||!same(bare(o),bare(r)))return;
+   const [b,x,y]=[o,l,r].map(a=>a.yieldConfig.nextDate);
+   if([b,x,y].every(validDate)&&x>=b&&y>=b)return x>=y?left:right
+ }
+ function balanceReviews(base,local,remote,policy){
+   const index=d=>({tx:new Map(d.tx.map(t=>[t.id,t])),accounts:new Map(d.accounts.map(a=>[a.id,a]))});
+   const b=index(base),l=index(local),r=index(remote),checks=new Map(),result=[];
+   const touch=(key,side)=>{
+     if(!checks.has(key))checks.set(key,new Set());
+     checks.get(key).add(side)
+   };
+   // Include edits, moved and undone corrections. Shared historical adjustments
+   // must never prompt just because a later transaction appeared on one device.
+   for(const [side,mine,other] of [['local',l,r],['remote',r,l]]){
+     for(const [id,t] of mine.tx){
+       if(!t.reconciled)continue;
+       if(effect(t,t.account)!==effect(b.tx.get(id),t.account)&&
+          effect(t,t.account)!==effect(other.tx.get(id),t.account))touch(t.account,side)
+     }
+     for(const [id,t] of b.tx)if(t.reconciled){
+       const row=mine.tx.get(id);
+       if((!row?.reconciled||row.account!==t.account)&&effect(row,t.account)!==effect(other.tx.get(id),t.account))
+         touch(t.account,side)
+     }
+   }
+   if(!checks.size)return result;
+   const keys=new Set([...b.tx.keys(),...l.tx.keys(),...r.tx.keys()]);
+   const involvesZ=id=>[b,l,r].some(i=>zWallet(i.accounts.get(id)));
+   const linksZ=t=>t?.type==='transfer'&&(involvesZ(t.account)||involvesZ(t.to));
+   for(const [id,sides] of checks){
+     const w=b.accounts.get(id),x=l.accounts.get(id),y=r.accounts.get(id);
+     // A whole wallet only known to one side on re-link already requires
+     // manual review of the proposed union. There is no opposite balance.
+     if(!w&&(!x||!y))continue;
+     let connected=involvesZ(id);
+     let needs=!!policy.unknown;
+     const opening=x?.opening!==y?.opening;
+     if(opening&&(sides.has('local')&&y?.opening!==w?.opening||sides.has('remote')&&x?.opening!==w?.opening))needs=true;
+     const changes=[];
+     for(const key of keys){
+       const prev=b.tx.get(key),left=l.tx.get(key),right=r.tx.get(key);
+       const a=effect(left,id),c=effect(right,id);
+       if(a===c)continue;
+       const old=effect(prev,id);
+       if(sides.has('local')&&c!==old||sides.has('remote')&&a!==old)needs=true;
+       if(!connected&&(linksZ(prev)||linksZ(left)||linksZ(right)))connected=true;
+       changes.push({left:a?left:null,right:c?right:null})
+     }
+     if(needs){
+       if(!policy.reviewBalances||!connected||!x||!y||x.kind==='cash'||y.kind==='cash')throw Error('FL_REVIEW');
+       result.push({id,opening,changes})
+     }
+   }
+   return result
+ }
  function merge(base,local,remote,choices=[],policy={}){
    // A one-sided omission at upgrade is not proof of intentional deletion.
    const drops=(was,now)=>was?.some(([k])=>!now?.some(([j])=>j===k));
@@ -71,13 +195,16 @@ const FinLedger=(()=>{
      conflicts.push({id,left,right,both});
      return choices[i]==='local'?left:choices[i]==='both'&&both?[...left,...right]:right
    }
+   const yieldIDs=yieldChoices(l,r,decide,out);
    for(const id of new Set([...a.keys(),...l.keys(),...r.keys()])){
+     if(yieldIDs.has(id))continue;
      const old=a.get(id),left=l.get(id),right=r.get(id);
-     let chosen;
+     let chosen,advanced;
      if(id==='meta/trash52')continue;
      if(id==='meta/savedAt'||id==='meta/undoTx')chosen=left;
      else if(id==='meta/clients43')chosen=right;
      else if(same(left,right))chosen=left;
+     else if(id.startsWith('accounts/')&&(advanced=cursorMerge(old,left,right)))chosen=advanced;
      else if(old?.length===1&&!id.startsWith('meta/')&&(!left||!right)&&same(old,left||right)&&proves(left?remote:local,old[0][0].split('/')[0],old[0][1]))chosen=undefined;
      else if(!old&&(!left||!right)&&!id.startsWith('meta/')&&(left||right).some(([k,x])=>((left?remote:local).trash52||[]).some(r=>r.kind===k.split('/')[0]&&r.item.id===x.id&&!(base.trash52||[]).some(prev=>same(prev,r)))))chosen=decide(id,left,right);
      else if(policy.protect&&!id.startsWith('meta/')&&(drops(old,left)||drops(old,right)))chosen=decide(id,left,right);
@@ -88,15 +215,16 @@ const FinLedger=(()=>{
    }
    // Independent devices may create distinct IDs for the same expense.
    const other=new Map();
-   for(const [id,list] of r)if(id.startsWith('tx/')&&!a.has(id)&&!l.has(id)){
+   for(const [id,list] of r)if(id.startsWith('tx/')&&!a.has(id)&&!l.has(id)&&!auto(list[0][1])&&!yieldIDs.has(id)){
      const sig=signature(list[0][1]);
      if(!other.has(sig))other.set(sig,[]);
      other.get(sig).push(id)
    }
-   for(const [id,list] of l)if(id.startsWith('tx/')&&!a.has(id)&&!r.has(id)){
+   for(const [id,list] of l)if(id.startsWith('tx/')&&!a.has(id)&&!r.has(id)&&!auto(list[0][1])&&!yieldIDs.has(id)){
      const peer=other.get(signature(list[0][1]))?.shift();
      if(peer){
-       const use=decide('duplicate',list,r.get(peer),true);
+       const check=list[0][1].reconciled&&r.get(peer)[0][1].reconciled;
+       const use=decide(check?'duplicateCheck':'duplicate',list,r.get(peer),!check);
        out.delete(peer);out.set(id,use)
      }
    }
@@ -110,6 +238,11 @@ const FinLedger=(()=>{
    const confirmed=[];
    conflicts.forEach(({left,right,id},i)=>{
      if(id.startsWith('meta/')||id==='duplicate')return;
+     if(['duplicateCheck','yieldPair'].includes(id)&&['local','remote'].includes(choices[i])){
+       for(const [k,item] of (choices[i]==='local'?right:left))
+         if(!rows.has(k))confirmed.push({kind:'tx',item:copy(item),at:Date.now()});
+       return
+     }
      const discarded=choices[i]==='local'&&!left?right:choices[i]==='remote'&&!right?left:null;
      if(discarded?.length!==1)return;
      const [k,item]=discarded[0],kind=k.split('/')[0];
@@ -124,23 +257,8 @@ const FinLedger=(()=>{
      for(const d of confirmed)trash.set(key(d.kind,d.item.id),d);
      data.trash52=[...trash.values()].sort((a,b)=>a.at-b.at||a.item.id.localeCompare(b.item.id))
    }
-   // A correction based on an old bank balance must not silently combine with other movements.
-   const oldTx=new Map(base.tx.map(t=>[t.id,t]));
-   const oldAccounts=new Map(base.accounts.map(a=>[a.id,a.opening]));
-   for(const [mine,theirs] of [[local,remote],[remote,local]]){
-     const peers=policy.unknown?new Map(theirs.tx.map(t=>[t.id,t])):null;
-     const checks=mine.tx.filter(t=>t.reconciled&&!same(oldTx.get(t.id),t)&&!same(peers?.get(t.id),t));
-     if(!checks.length)continue;
-     const movements=new Map(theirs.tx.map(t=>[t.id,t]));
-     const openings=new Map(theirs.accounts.map(a=>[a.id,a.opening]));
-     for(const t of checks){
-       const affects=u=>u&&(u.account===t.account||u.to===t.account);
-       if(oldAccounts.get(t.account)!==openings.get(t.account)||
-          theirs.tx.some(u=>u.id!==t.id&&(affects(u)||affects(oldTx.get(u.id)))&&!same(oldTx.get(u.id),u))||
-          base.tx.some(u=>affects(u)&&!movements.has(u.id)))throw Error('FL_REVIEW')
-     }
-   }
-   return {data,conflicts}
+   const reviews=balanceReviews(base,local,remote,policy);
+   return {data,conflicts,reviews}
  }
  function missing(from,to){
    const result=[];
@@ -208,5 +326,5 @@ const FinLedger=(()=>{
    }
    return [...issues]
  }
- return {proves,unexplained,names,missing,sharedWallet,emptyBook,diff,apply,merge,inspect,signature,validDate}
+ return {build541:true,overlapsYield,proves,unexplained,names,missing,sharedWallet,emptyBook,diff,apply,merge,inspect,signature,validDate}
 })();
